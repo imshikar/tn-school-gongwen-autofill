@@ -1,0 +1,65 @@
+name: Package & Release Extension
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.9.60; leave empty to use manifest.json version)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Validate manifest and JS syntax
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('extension/manifest.json', 'utf8'))"
+          for f in extension/*.js; do
+            echo "Checking $f"
+            node --check "$f"
+          done
+
+      - name: Determine version and tag
+        id: meta
+        run: |
+          MANIFEST_VER=$(node -e "console.log(JSON.parse(require('fs').readFileSync('extension/manifest.json', 'utf8')).version)")
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ github.event.inputs.tag }}" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="v${MANIFEST_VER}"
+          fi
+          ZIP_NAME="tn-school-gongwen-autofill-${TAG}.zip"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${MANIFEST_VER}" >> "$GITHUB_OUTPUT"
+          echo "zip_name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Package extension ZIP
+        run: |
+          mkdir -p dist
+          (cd extension && zip -r "../dist/${{ steps.meta.outputs.zip_name }}" . -x "*.DS_Store" "*Thumbs.db")
+          ls -lh "dist/${{ steps.meta.outputs.zip_name }}"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "公文自動填入小幫手（臺南市） ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          files: dist/${{ steps.meta.outputs.zip_name }}
