@@ -39,14 +39,18 @@
 
 ## 🚀 本機載入安裝
 
+### 方式一：下載 Release 壓縮檔（推薦，免用 Git）
+1. 前往本專案 **[GitHub Releases 頁面](https://github.com/imshikar/tn-school-gongwen-autofill/releases/latest)**，下載最新的 `tn-school-gongwen-autofill-v*.zip` 並解壓縮到電腦中（例如桌面或文件資料夾，**之後請勿刪除該資料夾**）。
+2. 打開 Chrome 網址列輸入 `chrome://extensions`
+3. 開啟右上角「**開發人員模式**」
+4. 點擊左上角「**載入未封裝項目**」，選擇剛才解壓縮出來的資料夾（內含 `manifest.json` 的那一層）
+5. 首次使用請點開擴充功能「⚙ 我的設定」，填寫預設**分類號／案次號**、**常用擬辦範本**與**貴校校網首頁網址**（如 `https://www.XXX.tn.edu.tw`）
+
+### 方式二：使用 Git Clone（開發者）
 ```bash
 git clone https://github.com/imshikar/tn-school-gongwen-autofill.git
 ```
-
-1. 打開 Chrome 網址列輸入 `chrome://extensions`
-2. 開啟右上角「**開發人員模式**」
-3. 點擊「**載入未封裝項目**」，選擇本專案中的 `extension/` 資料夾
-4. 首次使用請點開擴充功能「⚙ 我的設定」，填寫預設**分類號／案次號**、**常用擬辦範本**與**貴校校網首頁網址**（如 `https://www.XXX.tn.edu.tw`）
+再依上述步驟 2～5 操作，載入時選擇專案中的 `extension/` 資料夾即可。
 
 ---
 

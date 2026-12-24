@@ -127,11 +127,11 @@
     if (cur && norm) {
       h.textContent = `已指定校網：${shortSchoolUrl(cur)}（點下方「儲存並套用」生效，送校網時會自動開啟新增公告頁）`;
     } else if (cur && !norm) {
-      h.textContent = '請輸入桃園市學校的 *.tn.edu.tw 網址（例如 https://www.staes.tn.edu.tw），或先留空。';
+      h.textContent = '請輸入台南市學校的 *.tn.edu.tw 網址（例如 https://www.XXX.tn.edu.tw），或先留空。';
     } else if (fallback) {
       h.textContent = `目前留空，按「📤 送校網」會使用${autoCreateUrl ? '上次自動記住的校網' : '本版預設校網'}：${shortSchoolUrl(fallback)}`;
     } else {
-      h.textContent = '只要貼上貴校首頁網址（如 https://www.staes.tn.edu.tw）就好，不用貼後面一長串公告網址；若貴校不是桃園市 XOOPS 校網可留空，不影響簽辦、存檔與歸檔。';
+      h.textContent = '只要貼上貴校首頁網址（如 https://www.XXX.tn.edu.tw）就好，不用貼後面一長串公告網址；若貴校不是台南市 XOOPS 校網可留空，不影響簽辦、存檔與歸檔。';
     }
   }
 
