@@ -773,7 +773,10 @@
         tbMsg.style.color = ev.data.ok ? '#15803d' : '#b91c1c';
       }
       const hdnStatus = d.getElementById('gw-tn-hdn-msg');
-      if (hdnStatus) hdnStatus.textContent = ev.data.ok ? '✓ 已寫入' : `⚠ ${ev.data.msg}`;
+      if (hdnStatus) {
+        hdnStatus.classList.toggle('err', !ev.data.ok);
+        hdnStatus.textContent = ev.data.ok ? '✓ 已寫入' : `⚠ ${ev.data.msg}`;
+      }
     }
     // 清單那一列也顯示結果（公文系統視窗切回來就看得到）
     const sent = !!(ev.data.ok && ev.data.steps.includes('傳送'));
@@ -968,7 +971,21 @@
       btn.style.cssText = 'background:#167942;color:#fff;border:1px solid #14532d;margin-left:4px;cursor:pointer;';
       const status = d.createElement('span');
       status.id = 'gw-tn-hdn-msg';
-      status.style.cssText = 'margin-left:6px;font-size:12px;color:#14532d;font-weight:700;';
+      if (!d.getElementById('gw-tn-topbar-style')) {
+        const st = d.createElement('style');
+        st.id = 'gw-tn-topbar-style';
+        st.textContent = `
+          #gw-tn-hdn-msg { margin-left: 8px; padding: 2px 10px; border-radius: 999px; font: 700 12px/1.4 "Microsoft JhengHei", sans-serif;
+            background: rgba(240, 253, 244, .95); color: #166534; border: 1px solid #86efac; box-shadow: 0 1px 3px rgba(0,0,0,.15); white-space: nowrap; }
+          #gw-tn-hdn-msg:empty { display: none; }
+          #gw-tn-hdn-msg.err { background: #fef2f2; color: #b91c1c; border-color: #fca5a5; }
+        `;
+        (d.head || d.documentElement).appendChild(st);
+      }
+      const setHdnStatus = (txt, isErr = false) => {
+        status.classList.toggle('err', !!isErr);
+        status.textContent = txt || '';
+      };
       let menu = null;
       let subMenu = null;
       const closeSub = () => { if (subMenu) { subMenu.remove(); subMenu = null; } };
@@ -1042,7 +1059,7 @@
                 e2.preventDefault();
                 e2.stopPropagation();
                 closeMenu();
-                status.textContent = '進入簡易簽辦並填入中…';
+                setHdnStatus('進入簡易簽辦並填入中…');
                 const defCls = (globalThis.GW_FILE_CLASSES && globalThis.GW_FILE_CLASSES[0]) || { cls: '', caseNo: '01' };
                 run({ docNo: pageDocNo(), label: t.label, text: t.text, level: t.level, fileClass: defCls.cls || '', caseNo: defCls.caseNo || '01', autoSend: false, clearShuoMing: tnClearShuoMing });
               });
@@ -1126,32 +1143,32 @@
           return { meta, files: [{ name, type: 'application/pdf', size: u8.length, b64: toB64(u8) }] };
         };
         const runFileAction = async (action) => {
-          status.textContent = '讀取公文 PDF 與附件中…';
+          setHdnStatus('讀取公文 PDF 與附件中…');
           try {
             const { meta, files } = await fetchEicFiles();
             if (action === 'email') {
-              status.textContent = '整理轉寄內容…';
+              setHdnStatus('整理轉寄內容…');
               chrome.runtime.sendMessage({ type: 'GW_PREPARE_EMAIL', meta, files }, (r) => {
                 if (chrome.runtime.lastError || !r || !r.ok) {
-                  status.textContent = `⚠ ${(r && r.error) || '整理轉寄失敗'}`;
+                  setHdnStatus(`⚠ ${(r && r.error) || '整理轉寄失敗'}`, true);
                   return;
                 }
-                status.textContent = `✓ 已備妥 ${r.files.length} 份檔案`;
+                setHdnStatus(`✓ 已備妥 ${r.files.length} 份檔案`);
                 openEdmsEmailModal(r.draft, r.files, files);
               });
               return;
             }
-            status.textContent = action === 'post' ? '開啟校網中…' : '存檔中…';
+            setHdnStatus(action === 'post' ? '開啟校網中…' : '存檔中…');
             chrome.runtime.sendMessage({ type: 'GW_HANDOFF', action, meta, files }, (r) => {
               if (chrome.runtime.lastError || !r || !r.ok) {
-                status.textContent = `⚠ ${(r && r.error) || '處理失敗'}`;
+                setHdnStatus(`⚠ ${(r && r.error) || '處理失敗'}`, true);
                 return;
               }
               if (action === 'save') bumpStat('save');
-              status.textContent = action === 'post' ? `✓ 已送出 ${files.length} 個檔案至校網` : `✓ 已存 ${r.saved} 個檔案到下載／公文`;
+              setHdnStatus(action === 'post' ? `✓ 已送出 ${files.length} 個檔案至校網` : `✓ 已存 ${r.saved} 個檔案到下載／公文`);
             });
           } catch (err) {
-            status.textContent = `⚠ ${String((err && err.message) || err)}`;
+            setHdnStatus(`⚠ ${String((err && err.message) || err)}`, true);
           }
         };
 
