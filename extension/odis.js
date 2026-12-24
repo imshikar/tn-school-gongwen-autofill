@@ -201,6 +201,7 @@
     const wrap = doc.createElement('span');
     wrap.className = 'gw-btns';
     const skipFileActions = !!opts.skipFileActions;
+    const archiveOnly = !!opts.archiveOnly;
     const post = doc.createElement('button');
     post.type = 'button';
     post.className = 'gw-btn post';
@@ -225,7 +226,8 @@
     const msg = doc.createElement('span');
     msg.className = 'gw-msg';
     msg.setAttribute('role', 'status');
-    if (skipFileActions) wrap.append(moreBtn, msg);
+    if (archiveOnly) wrap.append(msg);
+    else if (skipFileActions) wrap.append(moreBtn, msg);
     else wrap.append(post, save, emailBtn, moreBtn, msg);
 
     const run = async (e, action) => {
@@ -235,8 +237,9 @@
       const setMsg = (t) => { msg.textContent = t; };
       try {
         setMsg('讀取中…');
-        const { meta, gov, items } = await getJob(setMsg);
-        const files = await downloadFiles(gov, items, setMsg);
+        const job = await getJob(setMsg);
+        const meta = job.meta;
+        const files = Array.isArray(job.files) ? job.files : await downloadFiles(job.gov, job.items, setMsg);
         if (action === 'email') {
           setMsg('整理轉寄內容…');
           const res = await new Promise((resolve, reject) => {
@@ -1388,6 +1391,39 @@
     wrap.insertBefore(b, wrap.querySelector('.gw-msg'));
   }
 
+  function getTainanZipBuffer(doc, docNo) {
+    const win = doc.defaultView || window;
+    return new Promise((resolve, reject) => {
+      const id = (crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now() + Math.random());
+      const done = () => { clearTimeout(t); win.removeEventListener('message', on); };
+      const t = setTimeout(() => { done(); reject(new Error('公文系統超過 90 秒沒有回應，請稍後再試')); }, 90000);
+      function on(e) {
+        if (e.source !== win || e.origin !== win.location.origin || !e.data || e.data.type !== 'GWTN_RESULT' || e.data.id !== id) return;
+        done();
+        if (e.data.ok) resolve(e.data.buf);
+        else reject(new Error(e.data.error || '下載失敗'));
+      }
+      win.addEventListener('message', on);
+      win.postMessage({ type: 'GWTN_FETCH', id, docNo }, win.location.origin);
+    });
+  }
+  async function getTainanJob(doc, tr, setMsg) {
+    const meta = rowMeta(tr);
+    if (!meta.docNo) throw new Error('找不到公文文號');
+    setMsg && setMsg('讀取公文壓縮檔…');
+    const buf = await getTainanZipBuffer(doc, meta.docNo);
+    if (!globalThis.GW_ZIP) throw new Error('ZIP 解壓縮模組未載入');
+    setMsg && setMsg('解壓縮本文與附件…');
+    const picked = globalThis.GW_ZIP.pickFiles(await globalThis.GW_ZIP.unzip(buf));
+    if (!picked.length) throw new Error('下載的壓縮檔裡沒有可用的檔案');
+    if (picked.reduce((n, f) => n + f.data.length, 0) > 45 * 1024 * 1024) {
+      throw new Error('附件合計超過 45 MB，請改用公文系統自己的下載');
+    }
+    return {
+      meta,
+      files: picked.map((f) => ({ name: f.name, type: mimeOf(f.name), size: f.data.length, b64: toBase64(f.data) })),
+    };
+  }
   function isTainanArchiveRow(tr) {
     const cell = kendoCellByField(tr, 'DecisionDate');
     if (!cell) return false;
@@ -1585,33 +1621,36 @@
         }
       }
     };
-    for (const a of doc.querySelectorAll('a[data-speed-id="docNumber"]')) {
+    // 台南 SPEED (Kendo UI Grid)：清單頁僅提供「🗄 歸檔」與「🗄 批次歸檔」（其餘功能移到 /EIC 的公文小幫手）
+    const tnDocLinks = [...doc.querySelectorAll('a[data-speed-id="docNumber"]')];
+    const tnHasArchive = tnDocLinks.some((a) => {
       const tr = a.closest('tr');
-      if (!tr) continue;
-      const grid = tr.closest('.k-grid');
-      ensureTainanCol(grid);
-      if (!tr.dataset.gwDone) {
-        tr.dataset.gwDone = '1';
+      return tr && isTainanArchiveRow(tr);
+    });
+    if (tnHasArchive) {
+      for (const a of tnDocLinks) {
+        const tr = a.closest('tr');
+        if (!tr) continue;
+        const grid = tr.closest('.k-grid');
+        ensureTainanCol(grid);
         const numCell = a.closest('td');
-        const wrap = makeButtons(doc, null, { skipFileActions: true });
-        if (numCell && numCell.parentElement) {
-          let actionCell = tr.querySelector('td[data-gw-col="1"]');
-          if (!actionCell) {
-            actionCell = doc.createElement('td');
-            actionCell.className = 'gw-action-cell';
-            actionCell.setAttribute('role', 'gridcell');
-            actionCell.setAttribute('data-gw-col', '1');
-            numCell.parentElement.insertBefore(actionCell, numCell);
+        let actionCell = tr.querySelector('td[data-gw-col="1"]');
+        if (!actionCell && numCell && numCell.parentElement) {
+          actionCell = doc.createElement('td');
+          actionCell.className = 'gw-action-cell';
+          actionCell.setAttribute('role', 'gridcell');
+          actionCell.setAttribute('data-gw-col', '1');
+          numCell.parentElement.insertBefore(actionCell, numCell);
+        }
+        if (isTainanArchiveRow(tr)) {
+          let wrap = tr.querySelector('.gw-btns');
+          if (!wrap) {
+            wrap = makeButtons(doc, null, { skipFileActions: true, archiveOnly: true });
+            (actionCell || tr).appendChild(wrap);
           }
-          actionCell.appendChild(wrap);
-        } else {
-          tr.appendChild(wrap);
+          addTainanArchiveButton(doc, wrap, tr);
         }
       }
-      const wrap = tr.querySelector('.gw-btns');
-      if (!wrap) continue;
-      if (isTainanArchiveRow(tr)) addTainanArchiveButton(doc, wrap, tr);
-      else addSignButton(doc, wrap, tr, false);
     }
     markDueDates(doc);
     placeToggle(doc);
@@ -1637,11 +1676,19 @@
 
   function init() {
     injectStyle(document);
-    document.addEventListener('click', () => {
+    document.addEventListener('click', (e) => {
       closeSignMenu();
       const mm = document.querySelector('.gw-more-menu');
       if (mm) mm.remove();
-    });
+      const docLink = e.target && e.target.closest && e.target.closest('a[data-speed-id="docNumber"][data-speed-action="HandleDocument"]');
+      if (docLink) {
+        const tr = docLink.closest('tr');
+        const meta = tr ? rowMeta(tr) : null;
+        if (meta && meta.docNo) {
+          try { chrome.storage.local.set({ tnLastOpenedDoc: { ...meta, ts: Date.now() } }); } catch (err) { /* ignore */ }
+        }
+      }
+    }, true);
     // 公文製作視窗填完後，把結果寫回清單那一列
     try {
       chrome.storage.onChanged.addListener((ch, area) => {

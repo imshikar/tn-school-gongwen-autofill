@@ -393,7 +393,7 @@
       });
 
       // 公文附件欄列了、但沒有一起選進來的檔案
-      const missing = g.attachmentMap.filter((a) => !files.some((f) => f.name.toLowerCase() === a.file.toLowerCase()));
+      const missing = g.attachmentMap.filter((a) => !files.some((f) => P.sameAttachFile ? P.sameAttachFile(f.name, a.file) : f.name.toLowerCase() === a.file.toLowerCase()));
 
       state = { g, attachments, links, appendFileType: nameOpts.appendFileType, fromHandoff: !!handoffMeta, statCounted: false };
       ui.title.value = title;

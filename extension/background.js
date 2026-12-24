@@ -27,7 +27,7 @@ function normalizeCreateUrl(u) {
     const s = /^https?:\/\//i.test(raw) ? raw : 'https://' + raw;
     const p = new URL(s);
     if (p.protocol !== 'https:' && p.protocol !== 'http:') return '';
-    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.tyc\.edu\.tw$/i.test(p.hostname)) return '';
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.(tn|tyc)\.edu\.tw$/i.test(p.hostname)) return '';
     if (/\/modules\/school\//i.test(p.pathname) && /op=school_content_create/i.test(p.search)) {
       const t = (p.searchParams.get('type') || '').toLowerCase();
       // 若之前誤記到行事曆（type=calendar）等非公告頁，自動改回該校的新增公告網址
@@ -244,7 +244,7 @@ async function handleHandoff(msg) {
     appendFileType: !!(cfg.gwConfig && cfg.gwConfig.appendFileType),
     includeDocNoInMain: !!(cfg.gwConfig && cfg.gwConfig.includeDocNoInMain),
   };
-  if (action === 'save' || (action === 'post' && cfg.saveCopy !== false)) {
+  if (action === 'save') {
     ({ saved, folder } = await saveCopies(meta, files, nameOpts));
   }
   if (action === 'post') {

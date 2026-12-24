@@ -283,6 +283,14 @@
    *   AI世代的兒少網路安全與數位素養_座談會暨研習營.pdf(115AH00144_1_02143706367.pdf)
    */
   const RE_EXT = /\.(?:pdf|odt|ods|odp|docx?|xlsx?|pptx?|zip|7z|rar|jpe?g|png|gif|txt|csv|rtf|html?|mp4|mp3)$/i;
+  function sameAttachFile(actual, listed) {
+    const a = String(actual || '').toLowerCase();
+    const b = String(listed || '').toLowerCase();
+    if (!b) return false;
+    const aStem = a.replace(/\.[a-z0-9]+$/i, '');
+    const bStem = b.replace(/\.[a-z0-9]+$/i, '');
+    return a === b || a.endsWith('_' + b) || aStem === bStem || aStem.endsWith('_' + bStem);
+  }
   function parseAttachmentMap(text) {
     const out = [];
     const re = /([^()（）]*?)\s*[(（]\s*([^()（）\s]+?\.[A-Za-z0-9]{2,5})\s*[)）]/g;
@@ -967,7 +975,7 @@
     return { perFile, summary };
   }
 
-  const isMainDocName = (name) => /_print\.pdf$/i.test(name);
+  const isMainDocName = (name) => /_print\.pdf$/i.test(name) || /^\d{3}E\d+-\d+\.pdf$/i.test(name);
   const looksLikeGongwen = (pdf) => /(?:主\s*旨|開\s*會\s*事\s*由)\s*[：:]/.test(pdfPlainText(pdf));
 
   // ---------- 10. 純規則式讀附件 PDF 第 1～2 頁抓真實標題（免 AI、零外傳） ----------
@@ -1227,7 +1235,7 @@
   const api = {
     readPdf, pdfPlainText, buildLines, parseGongwen, buildTitle, buildHtml, labelLinks, checkA11y, findVisibleUrls,
     guessTag, guessDisableTime, renameAttachment, sanitizeFileName, isMainDocName, looksLikeGongwen,
-    markerLevel, cleanText, parseAttachmentMap, parseBodyAttachmentNames, isMeaninglessAttachName,
+    markerLevel, cleanText, parseAttachmentMap, sameAttachFile, parseBodyAttachmentNames, isMeaninglessAttachName,
     applyFormatTag, checkAttachmentA11y, attachIndex, mainDocFileName, joinParagraphs, shortTopicName,
     extractAttachmentTitle, isNoiseAttachment, speedPrefix, buildEmailDraft, buildCalendarUrl,
   };

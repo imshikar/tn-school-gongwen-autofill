@@ -159,14 +159,14 @@
     const n = cfg.classes.length;
     cfg.classes.forEach((c, i) => {
       const move = (d) => { const j = i + d;[cfg.classes[i], cfg.classes[j]] = [cfg.classes[j], cfg.classes[i]]; renderClasses(); touch(); box.children[j].querySelector('input').focus(); };
-      const cls = el('input', { type: 'text', value: c.cls, inputmode: 'numeric', placeholder: '例如 019', 'aria-label': `第 ${i + 1} 個檔號`, oninput: (e) => { c.cls = e.target.value.trim(); e.target.classList.remove('bad'); touch(); } });
-      const name = el('input', { type: 'text', value: c.name, placeholder: '例如 綜合業務', 'aria-label': `第 ${i + 1} 個檔號名稱`, oninput: (e) => { c.name = e.target.value; touch(); } });
+      const cls = el('input', { type: 'text', value: c.cls, inputmode: 'numeric', placeholder: '例如 019', 'aria-label': `第 ${i + 1} 個分類號`, oninput: (e) => { c.cls = e.target.value.trim(); e.target.classList.remove('bad'); touch(); } });
+      const name = el('input', { type: 'text', value: c.name, placeholder: '例如 綜合業務', 'aria-label': `第 ${i + 1} 個分類號名稱`, oninput: (e) => { c.name = e.target.value; touch(); } });
       const caseNo = el('input', { type: 'text', value: c.caseNo || '01', placeholder: '01 或 1', inputmode: 'numeric', 'aria-label': `第 ${i + 1} 個案次號`, oninput: (e) => { c.caseNo = e.target.value.trim(); touch(); } });
-      const up = el('button', { type: 'button', class: 'btn sm', text: '↑ 上移', disabled: i === 0, 'aria-label': `將第 ${i + 1} 個檔號往上移`, onclick: () => move(-1) });
-      const down = el('button', { type: 'button', class: 'btn sm', text: '↓ 下移', disabled: i === n - 1, 'aria-label': `將第 ${i + 1} 個檔號往下移`, onclick: () => move(1) });
-      const del = el('button', { type: 'button', class: 'btn sm danger', text: '刪除', 'aria-label': `刪除第 ${i + 1} 個檔號`, onclick: () => { cfg.classes.splice(i, 1); renderClasses(); touch(); } });
+      const up = el('button', { type: 'button', class: 'btn sm', text: '↑ 上移', disabled: i === 0, 'aria-label': `將第 ${i + 1} 個分類號往上移`, onclick: () => move(-1) });
+      const down = el('button', { type: 'button', class: 'btn sm', text: '↓ 下移', disabled: i === n - 1, 'aria-label': `將第 ${i + 1} 個分類號往下移`, onclick: () => move(1) });
+      const del = el('button', { type: 'button', class: 'btn sm danger', text: '刪除', 'aria-label': `刪除第 ${i + 1} 個分類號`, onclick: () => { cfg.classes.splice(i, 1); renderClasses(); touch(); } });
       box.append(el('div', { class: 'cls-row' }, [
-        field(i === 0 ? '檔號（預設）' : '檔號', cls),
+        field(i === 0 ? '分類號（預設）' : '分類號', cls),
         el('div', { class: 'grow' }, field('名稱', name)),
         field('案次號', caseNo),
         el('div', { class: 'row-act cls-act' }, [up, down, del]),

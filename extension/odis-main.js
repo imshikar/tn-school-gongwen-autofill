@@ -20,6 +20,69 @@
     }
   }
 
+  // ---------- 臺南 SPEED30 取檔（依系統「下載所有來文檔案」程序：查權限 → 建工作 → 取 ZIP → 寫入異動紀錄） ----------
+  const isSecret = (it) => String(it && it.ConfidentialityClass == null ? '' : it.ConfidentialityClass) !== '1';
+  function findGridRecordByDocNo(docNo) {
+    const $ = window.jQuery || window.$;
+    if (!$ || !window.kendo) return null;
+    const funcId = $('.fn-head .is-active').attr('data-speed-funcid') || '';
+    for (const el of document.querySelectorAll('[data-role="grid"]')) {
+      const grid = $(el).data('kendoGrid');
+      if (!grid || !grid.tbody || !grid.tbody[0]) continue;
+      for (const tr of grid.tbody[0].querySelectorAll('tr.k-master-row')) {
+        const it = grid.dataItem(tr);
+        if (it && String(it.DocNumber || '') === String(docNo)) return { item: it, funcId };
+      }
+    }
+    return null;
+  }
+  async function fetchTainanZip(docNo) {
+    const $ = window.jQuery || window.$;
+    const rec = findGridRecordByDocNo(docNo);
+    if (!rec) throw new Error('找不到這份公文，請重新整理頁面');
+    if (isSecret(rec.item)) throw new Error('密件或密等不明的公文不提供下載與轉發');
+    const val = (id) => $(`[data-speed-id=${id}]`).val();
+    const listUrl = $('#tab3').attr('data-speed-url');
+    const dlUrl = $('#DownloadAllFiles').attr('data-speed-url');
+    const logUrl = val('InsChgInfoUrl');
+    if (!listUrl || !dlUrl || !logUrl || !window.DownloadAllHandler) {
+      throw new Error('找不到系統的下載功能，請先改用系統的「相關電子檔案 → 下載所有來文檔案」');
+    }
+    const call = (jq, what) => new Promise((ok, no) => jq.then(ok, (e) => {
+      const j = e && e.responseJSON;
+      const m = j && (j.Message || (j[0] && j[0].Message));
+      no(new Error(`${what}失敗${m ? '：' + m : (e && e.status ? `（${e.status}，可能已登出）` : '')}`));
+    }));
+    const item = rec.item.toJSON();
+    item.FunctionId = rec.funcId;
+    item.isSignSearch = val('isSignSearch') === 'Y';
+    const tab = await call($.post(listUrl, item), '讀取檔案清單');
+    if (!tab || tab.ShowInfo !== true) throw new Error('沒有權限讀取這份公文的電子檔案');
+    const files = (tab.Tab3Info || []).filter((f) => !f.PreviewTool && /^E[01]$/.test(f.Kind || '') && f.isShowLink !== false);
+    if (!files.length) throw new Error('這份公文沒有可下載的來文檔案（可能是紙本或自己創的簽稿）');
+    const param = { compId: item.CompId, docNumber: item.DocNumber, kind: '', guid: window.kendo.guid() };
+    await call(window.DownloadAllHandler.DownloadAllInDetailView(param), '準備下載');
+    const r = await fetch(`${dlUrl}?${$.param(param)}`, { credentials: 'include' });
+    if (!r.ok) throw new Error(`下載失敗（${r.status}）`);
+    const buf = await r.arrayBuffer();
+    try {
+      const L = window.i18n && window.i18n.Label;
+      if (L) await $.post(logUrl, { CompId: item.CompId, DocNumber: item.DocNumber, ChangeContent: `${L.AttacheInfo}：${L.DownloadAllSourceFiles}` });
+    } catch (e) { /* 異動紀錄失敗不阻斷 */ }
+    return buf;
+  }
+  window.addEventListener('message', async (ev) => {
+    if (ev.origin !== location.origin || !ev.data || ev.data.type !== 'GWTN_FETCH') return;
+    const replyWin = ev.source || window;
+    const { id, docNo } = ev.data;
+    try {
+      const buf = await fetchTainanZip(docNo);
+      replyWin.postMessage({ type: 'GWTN_RESULT', id, ok: true, buf }, location.origin, [buf]);
+    } catch (err) {
+      replyWin.postMessage({ type: 'GWTN_RESULT', id, ok: false, error: String((err && err.message) || err) }, location.origin);
+    }
+  });
+
   let busy = false;
   window.addEventListener('message', async (ev) => {
     if (ev.source !== window || !ev.data || ev.data.type !== 'GW_TN_ARCHIVE_FILL' || busy) return;

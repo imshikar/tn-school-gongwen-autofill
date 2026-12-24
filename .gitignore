@@ -11,3 +11,5 @@ extension-office/native/*.json
 
 test/out/
 private/
+
+ref/

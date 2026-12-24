@@ -780,6 +780,192 @@
       busy = false;
     }
   });
+  // 遞迴收集所有台南 SPEED30 / DocNet 內層的 paraeditx.htm 編輯器視窗，並在本身或其子框架（jdoc.htm）尋找「擬辦」段落
+  function collectParaeditWins(w = window, out = []) {
+    try {
+      if (/paraedit/i.test(w.location.href) && w.TreeEditor && typeof w.TreeEditor.insertString === 'function') out.push(w);
+    } catch (e) { /* 跨網域略過 */ }
+    for (let i = 0; i < w.frames.length; i++) collectParaeditWins(w.frames[i], out);
+    return out;
+  }
+  function collectDocs(w, out = []) {
+    try { if (w.document) out.push(w.document); } catch (e) { /* 跨網域略過 */ }
+    for (let i = 0; i < w.frames.length; i++) collectDocs(w.frames[i], out);
+    return out;
+  }
+  function findNiBanPara(paraWin) {
+    for (const d of collectDocs(paraWin)) {
+      const paras = [...d.querySelectorAll('div[type="div_paragraph"]')];
+      const hit = paras.find((p) => /^擬\s*辦/.test((p.textContent || '').replace(/\s+/g, '')));
+      if (hit) return hit;
+    }
+    return null;
+  }
+  function findParaeditWin(w = window) {
+    const wins = collectParaeditWins(w);
+    if (!wins.length) return null;
+    const hasParas = (pw) => collectDocs(pw).some((d) => d.querySelectorAll('div[type="div_paragraph"]').length > 0);
+    return wins.find((pw) => !!findNiBanPara(pw)) || wins.find(hasParas) || wins[0];
+  }
+  async function fillTainanParaedit(paraWin, text, opts = {}) {
+    const te = paraWin.TreeEditor;
+    let bodyText = String(text || '');
+    if (opts.clearShuoMing) {
+      // 清除全部內容到只剩第一行，並補上「擬辦：」
+      let gEdit = null;
+      for (const d of collectDocs(paraWin)) {
+        if (d.defaultView && d.defaultView.g_edit && typeof d.defaultView.g_edit.docNew === 'function') {
+          gEdit = d.defaultView.g_edit;
+          break;
+        }
+      }
+      if (gEdit) {
+        gEdit.docNew();
+        await sleep(80);
+        const d = gEdit.docElem ? gEdit.docElem.ownerDocument : (paraWin.frames[0] && paraWin.frames[0].document);
+        const firstEnd = d && d.querySelector('div[type="div_paragraph"] span[type="span_line_end"]');
+        if (firstEnd && typeof gEdit.ime === 'function') {
+          const fs = (typeof gEdit.gui === 'function' ? gEdit.gui().pt2px(gEdit.def_font_size || 12) : 0) || 21.1281;
+          gEdit.ime().bind(firstEnd, fs);
+          gEdit.ime().click();
+        }
+        if (!/^擬\s*辦[：:]/.test(bodyText)) bodyText = '擬辦：' + bodyText;
+      }
+    } else {
+      const niBan = findNiBanPara(paraWin);
+      if (niBan) {
+        const ends = niBan.querySelectorAll('span[type="span_line_end"]');
+        const lastEnd = ends[ends.length - 1];
+        const jdocWin = niBan.ownerDocument && niBan.ownerDocument.defaultView;
+        const gEdit = jdocWin && jdocWin.g_edit;
+        if (lastEnd && gEdit && typeof gEdit.ime === 'function') {
+          const hid = typeof te.getHitFontId === 'function' ? te.getHitFontId(lastEnd) : null;
+          const st = hid && typeof gEdit.fonts === 'function' ? gEdit.fonts().getFontStyle(hid) : null;
+          const fs = (st && typeof gEdit.gui === 'function' ? gEdit.gui().pt2px(st.size) : 0) || 21.1281;
+          gEdit.ime().bind(lastEnd, fs);
+          gEdit.ime().click();
+        } else if (lastEnd && typeof te.setCaretTo === 'function') {
+          te.setCaretTo(lastEnd);
+        }
+      }
+    }
+    bodyText = bodyText.replace(/\s+$/, '');
+    if (bodyText && !/[。！？.!?]$/.test(bodyText)) bodyText += '。';
+    await sleep(60);
+    te.insertString(bodyText);
+    if (typeof paraWin.Focus === 'function') paraWin.Focus();
+  }
+  // 打開台南 DocNet 表單的「檔號及保存年限」對話窗，自動填入分類號與案次號並按確定
+  async function setTainanFileNo(fileClass, caseNo) {
+    if (!fileClass) return false;
+    let trigger = null;
+    for (const d of collectDocs(window)) {
+      const td = d.querySelector('td[name="檔號及保存年限"]');
+      const lbl = td && (td.querySelector('span[name="label"]') || td.querySelector('span'));
+      if (lbl) { trigger = lbl; break; }
+    }
+    if (!trigger) return false;
+    trigger.click();
+    const findDlg = () => {
+      for (const d of collectDocs(window)) {
+        const in1 = d.getElementById('SelectXObject_INPUT1');
+        const ok = d.getElementById('elmOK');
+        if (in1 && ok && visible(in1)) return { d, in1, in2: d.getElementById('SelectXObject_INPUT2'), ok };
+      }
+      return null;
+    };
+    const dlg = await waitFor(findDlg, 8000, 150);
+    if (!dlg) throw new Error('找不到「檔號及保存年限」設定視窗');
+    await sleep(350); // 等對話窗 OnLoad 初始化完畢
+    const setField = (input, val) => {
+      if (!input || !val) return;
+      input.focus();
+      input.value = val;
+      for (const ev of ['input', 'change', 'blur']) {
+        input.dispatchEvent(new Event(ev, { bubbles: true }));
+      }
+    };
+    setField(dlg.in1, String(fileClass).trim());
+    await sleep(150);
+    if (caseNo) setField(dlg.in2, String(caseNo).trim());
+    await sleep(250);
+    dlg.ok.click();
+    await waitFor(() => !findDlg(), 5000, 150);
+    return true;
+  }
+
+  function readTainanDocNo() {
+    for (const el of document.querySelectorAll('#tempStorage')) {
+      try {
+        const txt = (el.textContent || '').trim();
+        if (!txt) continue;
+        const outer = JSON.parse(txt);
+        const data = JSON.parse(outer.data || '{}');
+        const dn = data.EditorKeyInfo && String(data.EditorKeyInfo.DocNumber || '').trim();
+        if (dn) return dn;
+      } catch (e) { /* ignore */ }
+    }
+    for (const d of collectDocs(window)) {
+      const td = d.querySelector('td[name="管理整合資訊"]');
+      const m = td && (td.textContent || '').match(/\b(\d{10})\b/);
+      if (m) return m[1];
+    }
+    return '';
+  }
+  window.addEventListener('message', async (ev) => {
+    if (ev.origin !== location.origin || !ev.data || ev.data.type !== 'GW_TN_EIC_FETCH') return;
+    const { id, docNo: hintDocNo } = ev.data;
+    const docNo = readTainanDocNo() || String(hintDocNo || '').trim();
+    const replyErr = (error) => window.postMessage({ type: 'GW_TN_EIC_FETCH_DONE', id, ok: false, error }, '*');
+    try {
+      if (!docNo) return replyErr('找不到目前公文的 10 碼文號');
+      if (window.opener && !window.opener.closed) {
+        const op = window.opener;
+        const targets = collectDocs(op).map((d) => d.defaultView).filter(Boolean);
+        if (!targets.includes(op)) targets.unshift(op);
+        const buf = await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            window.removeEventListener('message', onRes);
+            reject(new Error('清單視窗超過 30 秒沒有回應，請確認清單頁已重新整理且還在該筆公文分頁'));
+          }, 30000);
+          function onRes(e) {
+            if (e.origin !== location.origin || !e.data || e.data.type !== 'GWTN_RESULT' || e.data.id !== id) return;
+            clearTimeout(timer);
+            window.removeEventListener('message', onRes);
+            if (e.data.ok) resolve(e.data.buf);
+            else reject(new Error(e.data.error || '下載失敗'));
+          }
+          window.addEventListener('message', onRes);
+          for (const tw of targets) {
+            try { tw.postMessage({ type: 'GWTN_FETCH', id, docNo }, location.origin); } catch (e) { /* ignore */ }
+          }
+        });
+        window.postMessage({ type: 'GW_TN_EIC_FETCH_DONE', id, ok: true, kind: 'zip', docNo, buf }, '*', [buf]);
+        return;
+      }
+      return replyErr('找不到原本的公文清單視窗（window.opener 已關閉），請從清單頁重新點開此公文');
+    } catch (err) {
+      replyErr(String((err && err.message) || err));
+    }
+  });
+  window.addEventListener('message', async (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.type !== 'GW_TN_SEND_NEXT') return;
+    const replySend = (ok, msg) => window.postMessage({ type: 'GW_TN_SEND_NEXT_DONE', ok, msg }, '*');
+    try {
+      for (const d of collectDocs(window)) {
+        const cand = [...d.querySelectorAll('a, button, input[type="button"], span.Menu')].find((el) =>
+          visible(el) && /^(傳送下一關|送下一關|陳核|簽章存檔|傳送)$/.test((el.textContent || el.value || '').trim())
+        );
+        if (cand) {
+          cand.click();
+          return replySend(true, `已點擊「${(cand.textContent || cand.value || '').trim()}」`);
+        }
+      }
+      replySend(false, '找不到「傳送下一關／簽章存檔」按鈕，請手動點擊或將按鈕 HTML 貼給我對接');
+    } catch (err) {
+      replySend(false, String(err && err.message || err));
+    }
+  });
   window.addEventListener('message', async (ev) => {
     if (ev.source !== window || !ev.data || ev.data.type !== 'GW_SIGN_FILL' || busy) return;
     busy = true;
@@ -787,6 +973,31 @@
     const steps = [];
     const reply = (ok, msg, fix) => window.postMessage({ type: 'GW_SIGN_DONE', ok, msg, steps, fix }, '*');
     try {
+      // 若 #elmCreateHdn 還顯示著，代表尚未進入「簡易簽辦」模式，必須先點「簡易簽辦」
+      let hdnWin = null;
+      let hdnBox = null;
+      for (const d of collectDocs(window)) {
+        const box = d.getElementById('elmCreateHdn');
+        if (box && visible(box)) { hdnWin = d.defaultView; hdnBox = box; break; }
+      }
+      if (hdnBox) {
+        const simpleBtn = hdnBox.querySelector('input[value="簡易簽辦"]');
+        if (simpleBtn) simpleBtn.click();
+        else if (hdnWin && hdnWin.$ && typeof hdnWin.$.NewHdnProject === 'function') hdnWin.$.NewHdnProject(true);
+        await waitFor(() => !visible(hdnBox), 10000, 150);
+      }
+      const paraWin = await waitFor(() => findParaeditWin(window), 15000, 200);
+      if (paraWin) {
+        // 確保 jdoc.htm 內的「擬辦」段落與表單已經載入完成
+        await waitFor(() => !!findNiBanPara(paraWin), 8000, 150);
+        if (job.fileClass) {
+          const ok = await setTainanFileNo(job.fileClass, job.caseNo || '01');
+          if (ok) steps.push('檔號');
+        }
+        await fillTainanParaedit(paraWin, fillPlaceholders(job.text || ''), { clearShuoMing: !!job.clearShuoMing });
+        steps.push('內容');
+        return reply(true, '已寫入' + (steps.includes('檔號') ? '分類號與' : '') + '擬辦內容（台南 SPEED30）');
+      }
       await waitFor(() => window.CKEDITOR && document.readyState === 'complete', 20000);
       if (job.sendOnly) {
         steps.push('便簽', '檔號', '決行層級', '內容'); // 頁面存檔後重新載入，接著只做傳送
