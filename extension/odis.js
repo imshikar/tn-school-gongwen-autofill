@@ -1675,35 +1675,28 @@
         }
       }
     };
-    // 台南 SPEED (Kendo UI Grid)：清單頁僅提供「🗄 歸檔」與「🗄 批次歸檔」（其餘功能移到 /EIC 的公文小幫手）
-    const tnDocLinks = [...doc.querySelectorAll('a[data-speed-id="docNumber"]')];
-    const tnHasArchive = tnDocLinks.some((a) => {
+    // 台南 SPEED (Kendo UI Grid)：一律在「公文文號」前顯示「小幫手」欄保持對齊；「決／決存」列顯示「🗄 歸檔」
+    for (const a of doc.querySelectorAll('a[data-speed-id="docNumber"]')) {
       const tr = a.closest('tr');
-      return tr && isTainanArchiveRow(tr);
-    });
-    if (tnHasArchive) {
-      for (const a of tnDocLinks) {
-        const tr = a.closest('tr');
-        if (!tr) continue;
-        const grid = tr.closest('.k-grid');
-        ensureTainanCol(grid);
-        const numCell = a.closest('td');
-        let actionCell = tr.querySelector('td[data-gw-col="1"]');
-        if (!actionCell && numCell && numCell.parentElement) {
-          actionCell = doc.createElement('td');
-          actionCell.className = 'gw-action-cell';
-          actionCell.setAttribute('role', 'gridcell');
-          actionCell.setAttribute('data-gw-col', '1');
-          numCell.parentElement.insertBefore(actionCell, numCell);
+      if (!tr) continue;
+      const grid = tr.closest('.k-grid');
+      ensureTainanCol(grid);
+      const numCell = a.closest('td');
+      let actionCell = tr.querySelector('td[data-gw-col="1"]');
+      if (!actionCell && numCell && numCell.parentElement) {
+        actionCell = doc.createElement('td');
+        actionCell.className = 'gw-action-cell';
+        actionCell.setAttribute('role', 'gridcell');
+        actionCell.setAttribute('data-gw-col', '1');
+        numCell.parentElement.insertBefore(actionCell, numCell);
+      }
+      if (isTainanArchiveRow(tr)) {
+        let wrap = tr.querySelector('.gw-btns');
+        if (!wrap) {
+          wrap = makeButtons(doc, null, { skipFileActions: true, archiveOnly: true });
+          (actionCell || tr).appendChild(wrap);
         }
-        if (isTainanArchiveRow(tr)) {
-          let wrap = tr.querySelector('.gw-btns');
-          if (!wrap) {
-            wrap = makeButtons(doc, null, { skipFileActions: true, archiveOnly: true });
-            (actionCell || tr).appendChild(wrap);
-          }
-          addTainanArchiveButton(doc, wrap, tr);
-        }
+        addTainanArchiveButton(doc, wrap, tr);
       }
     }
     markDueDates(doc);
