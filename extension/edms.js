@@ -796,7 +796,12 @@
   });
 
   window.addEventListener('message', (ev) => {
-    if (ev.source !== window || !ev.data || ev.data.type !== 'GW_TN_SEND_NEXT_DONE') return;
+    if (ev.source !== window || !ev.data) return;
+    if (ev.data.type === 'GW_TN_SEND_NEXT_STEP') {
+      say(`⏳ ${ev.data.msg || '請確認後按「確定」，小幫手等待中…'}`, false, 0);
+      return;
+    }
+    if (ev.data.type !== 'GW_TN_SEND_NEXT_DONE') return;
     if (ev.data.ok) say(`✓ ${ev.data.msg || '已觸發傳送下一關'}`, false, 6000);
     else say(`⚠ ${ev.data.msg || '找不到傳送下一關按鈕，請手動點擊上方傳送'}`, true, 0);
   });

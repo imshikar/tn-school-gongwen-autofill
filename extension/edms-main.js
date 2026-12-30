@@ -948,6 +948,93 @@
       replyErr(String((err && err.message) || err));
     }
   });
+  function ensureFlowHighlightStyle(d) {
+    if (!d || !d.head || d.getElementById('gw-flow-highlight-style')) return;
+    const st = d.createElement('style');
+    st.id = 'gw-flow-highlight-style';
+    st.textContent = [
+      '@keyframes gwFlowTipFloat {',
+      '  0%, 100% { transform: translate(-50%, 0); }',
+      '  50% { transform: translate(-50%, 3px); }',
+      '}',
+      '.gw-flow-send-highlight {',
+      '  outline: 2.5px solid #16a34a !important;',
+      '  outline-offset: 2px !important;',
+      '  border-radius: 5px !important;',
+      '  box-shadow: 0 0 0 4px rgba(22, 163, 74, 0.16) !important;',
+      '}',
+      '.gw-flow-tip {',
+      '  position: fixed;',
+      '  z-index: 2147483000;',
+      '  background: #15803d;',
+      '  color: #ffffff;',
+      '  font: 700 12px/1.3 "Microsoft JhengHei", system-ui, sans-serif;',
+      '  padding: 4px 10px;',
+      '  border-radius: 6px;',
+      '  box-shadow: 0 4px 12px rgba(21, 128, 61, 0.28);',
+      '  white-space: nowrap;',
+      '  pointer-events: none;',
+      '  animation: gwFlowTipFloat 1.4s ease-in-out infinite;',
+      '}',
+      '.gw-flow-tip::before {',
+      '  content: "";',
+      '  position: absolute;',
+      '  left: 50%;',
+      '  transform: translateX(-50%);',
+      '  border: 6px solid transparent;',
+      '}',
+      '.gw-flow-tip.is-below::before {',
+      '  bottom: 100%;',
+      '  border-bottom-color: #15803d;',
+      '}',
+      '.gw-flow-tip.is-above::before {',
+      '  top: 100%;',
+      '  border-top-color: #15803d;',
+      '}',
+    ].join('\n');
+    d.head.appendChild(st);
+  }
+
+  function highlightButtonWithTip(d, btn, tipText = '請確認後按下') {
+    if (!d || !btn || !visible(btn)) return;
+    ensureFlowHighlightStyle(d);
+    btn.classList.add('gw-flow-send-highlight');
+    const tipId = 'gw-flow-tip-' + (btn.id || btn.alt || 'btn');
+    let tip = d.getElementById(tipId);
+    if (!tip) {
+      tip = d.createElement('div');
+      tip.id = tipId;
+      tip.className = 'gw-flow-tip';
+      d.body.appendChild(tip);
+      btn.addEventListener('click', () => { try { tip.remove(); } catch (e) { /* ignore */ } }, { once: true });
+    }
+    const rect = btn.getBoundingClientRect();
+    const winH = d.defaultView ? d.defaultView.innerHeight : window.innerHeight;
+    const placeBelow = (winH - rect.bottom) >= 42;
+    tip.classList.toggle('is-below', placeBelow);
+    tip.classList.toggle('is-above', !placeBelow);
+    tip.textContent = `${placeBelow ? '⬆' : '⬇'} ${tipText}`;
+    tip.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+    if (placeBelow) {
+      tip.style.top = `${Math.round(rect.bottom + 8)}px`;
+      tip.style.bottom = '';
+    } else {
+      tip.style.bottom = `${Math.round(winH - rect.top + 8)}px`;
+      tip.style.top = '';
+    }
+  }
+
+  function highlightContentDlgConfirm() {
+    for (const d of collectDocs(window)) {
+      const nameInput = d.getElementById('elmPrjItemName');
+      const okBtn = d.querySelector('input[alt="BtnConfirm"], input.ActBtn[value="確定"]');
+      if (!nameInput || !okBtn || !visible(okBtn)) continue;
+      highlightButtonWithTip(d, okBtn, '請確認後按下');
+      return true;
+    }
+    return false;
+  }
+
   function applyTainanFlowSend() {
     for (const d of collectDocs(window)) {
       const sel = d.getElementById('send_action');
@@ -962,47 +1049,37 @@
           if (d.defaultView && typeof d.defaultView.change_act === 'function') d.defaultView.change_act();
         } catch (e) { /* ignore */ }
       }
-      if (!d.getElementById('gw-flow-highlight-style') && d.head) {
-        const st = d.createElement('style');
-        st.id = 'gw-flow-highlight-style';
-        st.textContent = [
-          '@keyframes gwFlowBtnPulse {',
-          '  0%, 100% { box-shadow: 0 0 0 3px #fef08a, 0 0 14px 4px rgba(22, 163, 74, 0.75); }',
-          '  50% { box-shadow: 0 0 0 6px #fde047, 0 0 22px 8px rgba(22, 163, 74, 0.95); }',
-          '}',
-          '.gw-flow-send-highlight {',
-          '  background: linear-gradient(180deg, #22c55e 0%, #15803d 100%) !important;',
-          '  color: #ffffff !important;',
-          '  border: 2px solid #14532d !important;',
-          '  outline: 3px solid #facc15 !important;',
-          '  outline-offset: 2px !important;',
-          '  font-weight: 700 !important;',
-          '  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;',
-          '  border-radius: 6px !important;',
-          '  cursor: pointer !important;',
-          '  animation: gwFlowBtnPulse 1.3s ease-in-out infinite !important;',
-          '}',
-        ].join('\n');
-        d.head.appendChild(st);
-      }
       for (const id of ['elmSendB', 'elmSendA']) {
         const sendBtn = d.getElementById(id);
         if (sendBtn && visible(sendBtn)) {
-          sendBtn.classList.add('gw-flow-send-highlight');
+          highlightButtonWithTip(d, sendBtn, '請確認後按下');
         }
       }
       return true;
     }
     return false;
   }
-  setInterval(applyTainanFlowSend, 300);
 
   window.addEventListener('message', async (ev) => {
     if (ev.source !== window || !ev.data || ev.data.type !== 'GW_TN_SEND_NEXT') return;
     const replySend = (ok, msg) => window.postMessage({ type: 'GW_TN_SEND_NEXT_DONE', ok, msg }, '*');
+    const notifyStep = (msg) => window.postMessage({ type: 'GW_TN_SEND_NEXT_STEP', msg }, '*');
+    const waitContentThenFlow = async () => {
+      notifyStep('偵測到「文件資訊」視窗，請確認後按「確定」（已高亮標示），小幫手等待中…');
+      const got = await waitFor(() => {
+        highlightContentDlgConfirm();
+        return applyTainanFlowSend();
+      }, 60000, 200);
+      return replySend(!!got, got
+        ? '已自動選擇「下一關流程」，請確認收件者後自行按「確定傳送」'
+        : '等待「確定」逾時，請在視窗中確認並按確定傳送');
+    };
     try {
       if (applyTainanFlowSend()) {
         return replySend(true, '已自動選擇「下一關流程」，請確認收件者後自行按「確定傳送」');
+      }
+      if (highlightContentDlgConfirm()) {
+        return await waitContentThenFlow();
       }
       for (const d of collectDocs(window)) {
         const cand = [...d.querySelectorAll('a, button, input[type="button"], span.Menu')].find((el) =>
@@ -1010,10 +1087,18 @@
         );
         if (cand) {
           cand.click();
-          const got = await waitFor(() => applyTainanFlowSend(), 8000, 150);
-          return replySend(true, got
-            ? '已自動選擇「下一關流程」，請確認收件者後自行按「確定傳送」'
-            : `已點擊「${(cand.textContent || cand.value || '').trim()}」，請在視窗中確認並按確定傳送`);
+          const hit = await waitFor(() => {
+            if (applyTainanFlowSend()) return 'flow';
+            if (highlightContentDlgConfirm()) return 'content';
+            return null;
+          }, 8000, 150);
+          if (hit === 'flow') {
+            return replySend(true, '已自動選擇「下一關流程」，請確認收件者後自行按「確定傳送」');
+          }
+          if (hit === 'content') {
+            return await waitContentThenFlow();
+          }
+          return replySend(true, `已點擊「${(cand.textContent || cand.value || '').trim()}」，請在視窗中確認並按確定傳送`);
         }
       }
       replySend(false, '找不到「傳送下一關／簽章存檔」按鈕，請手動點擊上方「簽章存檔」');
