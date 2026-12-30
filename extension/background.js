@@ -559,3 +559,88 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   job.then(sendResponse, (err) => sendResponse({ ok: false, error: String(err && err.message || err) }));
   return true; // 非同步回覆
 });
+
+// 攔截公文系統（odm.tn.edu.tw）直接下載的 PDF / ODT / ODS / ODP / ODF / 圖片，改由網頁內 Dialog 預覽
+const PREVIEW_DL_EXT_RE = /\.(pdf|odt|ods|odp|odf|png|jpe?g|gif|webp|bmp|svg)$/i;
+const PREVIEW_DL_MIME_RE = /^(?:application\/pdf|image\/|application\/vnd\.oasis\.opendocument\.(?:text|spreadsheet|presentation|formula))/i;
+const bypassPreviewUrls = new Map();
+const interceptedDownloadIds = new Set();
+let armedPreview = null;
+
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg && msg.type === 'GW_ALLOW_RAW_DOWNLOAD' && msg.url) {
+    bypassPreviewUrls.set(msg.url, Date.now() + 15000);
+  } else if (msg && msg.type === 'GW_ARM_PREVIEW') {
+    armedPreview = {
+      name: msg.name || '',
+      tabId: sender && sender.tab ? sender.tab.id : null,
+      exp: Date.now() + 5000,
+    };
+  }
+  return false;
+});
+
+async function dispatchPreviewToTab(url, name, preferredTabId) {
+  let targetTabId = preferredTabId;
+  if (targetTabId == null) {
+    const activeTabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    let targetTab = activeTabs.find((t) => t.url && /^https:\/\/odm\.tn\.edu\.tw\//i.test(t.url));
+    if (!targetTab) {
+      const allOdm = await chrome.tabs.query({ url: 'https://odm.tn.edu.tw/*' });
+      targetTab = allOdm.find((t) => t.active) || allOdm[0];
+    }
+    if (targetTab) targetTabId = targetTab.id;
+  }
+  if (targetTabId != null) {
+    chrome.tabs.sendMessage(targetTabId, {
+      type: 'GW_PREVIEW_OPEN',
+      url,
+      name: name || '',
+    }).catch(() => {});
+  }
+}
+
+function tryInterceptDownload(item, isEarly) {
+  try {
+    if (!item || item.byExtensionId === chrome.runtime.id) return;
+    if (interceptedDownloadIds.has(item.id)) return;
+    const url = item.finalUrl || item.url || '';
+    if (!/^https:\/\/odm\.tn\.edu\.tw\//i.test(url)) return;
+    if (/DownloadAllInDetailView/i.test(url)) return;
+    const exp = bypassPreviewUrls.get(url);
+    if (exp && exp > Date.now()) {
+      bypassPreviewUrls.delete(url);
+      return;
+    }
+
+    const armed = armedPreview && armedPreview.exp > Date.now() ? armedPreview : null;
+    const name = (item.filename || '').split(/[\\/]/).pop() || (armed ? armed.name : '');
+    const mime = (item.mime || '').split(';')[0].trim();
+    let pathname = '';
+    try { pathname = new URL(url).pathname; } catch (e) { /* ignore */ }
+    const isPreviewable = !!armed
+      || PREVIEW_DL_EXT_RE.test(name)
+      || PREVIEW_DL_EXT_RE.test(pathname)
+      || PREVIEW_DL_MIME_RE.test(mime);
+    if (!isPreviewable) {
+      if (isEarly) return;
+      return;
+    }
+
+    interceptedDownloadIds.add(item.id);
+    if (armed) armedPreview = null;
+    chrome.downloads.cancel(item.id, () => {
+      try { chrome.downloads.erase({ id: item.id }); } catch (e) { /* ignore */ }
+    });
+    dispatchPreviewToTab(url, name, armed ? armed.tabId : null);
+  } catch (e) { /* ignore */ }
+}
+
+if (chrome.downloads) {
+  if (chrome.downloads.onCreated) {
+    chrome.downloads.onCreated.addListener((item) => tryInterceptDownload(item, true));
+  }
+  if (chrome.downloads.onDeterminingFilename) {
+    chrome.downloads.onDeterminingFilename.addListener((item) => tryInterceptDownload(item, false));
+  }
+}

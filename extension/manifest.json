@@ -80,9 +80,12 @@
         "https://odm.tn.edu.tw/SPEED30/SUPERDESK/SUPERDESK/EIC*"
       ],
       "js": [
+        "vendor/pdf.min.js",
+        "vendor/pdf.worker.min.js",
         "edition.js",
         "sign-templates.js",
         "unzip.js",
+        "file-viewer.js",
         "odis.js"
       ],
       "all_frames": true,
@@ -96,6 +99,7 @@
         "https://odm.tn.edu.tw/SPEED30/SUPERDESK/SUPERDESK/EIC*"
       ],
       "js": [
+        "file-viewer-hook.js",
         "odis-main.js"
       ],
       "world": "MAIN",
@@ -107,9 +111,12 @@
         "https://odm.tn.edu.tw/SPEED30/SUPERDESK/SUPERDESK/EIC*"
       ],
       "js": [
+        "vendor/pdf.min.js",
+        "vendor/pdf.worker.min.js",
         "edition.js",
         "sign-templates.js",
         "unzip.js",
+        "file-viewer.js",
         "edms.js"
       ],
       "run_at": "document_idle"
@@ -119,6 +126,7 @@
         "https://odm.tn.edu.tw/SPEED30/SUPERDESK/SUPERDESK/EIC*"
       ],
       "js": [
+        "file-viewer-hook.js",
         "edms-main.js"
       ],
       "world": "MAIN",
