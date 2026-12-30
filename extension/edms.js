@@ -358,16 +358,24 @@
   }
   // 還沒看過引導的組長，進入頁面稍等選單就緒後自動浮出對應引導氣泡；按過「我知道了」或使用 2 次後不再干擾
   let tnClearShuoMing = false;
+  let tnDocDecided = false;
   try {
-    chrome.storage.local.get(['edmsGuideDismissed', 'edmsFabUsedCount', 'edmsArchiveGuideDismissed', 'edmsArchiveUsedCount', 'tnClearShuoMing']).then((r) => {
+    chrome.storage.local.get(['edmsGuideDismissed', 'edmsFabUsedCount', 'edmsArchiveGuideDismissed', 'edmsArchiveUsedCount', 'tnClearShuoMing', 'tnLastOpenedDoc']).then((r) => {
       guideDismissed = !!r.edmsGuideDismissed;
       fabUsedCount = Number(r.edmsFabUsedCount) || 0;
       archiveGuideDismissed = !!r.edmsArchiveGuideDismissed;
       archiveUsedCount = Number(r.edmsArchiveUsedCount) || 0;
       tnClearShuoMing = !!r.tnClearShuoMing;
+      const last = r.tnLastOpenedDoc;
+      if (last && Date.now() - last.ts < 60 * 60 * 1000) tnDocDecided = !!last.decided;
       storageLoaded = true;
       applyCalmMode();
       setTimeout(() => { syncMode(); showActiveGuideIfNeeded(); }, 350);
+    });
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area === 'local' && ch.tnLastOpenedDoc && ch.tnLastOpenedDoc.newValue) {
+        tnDocDecided = !!ch.tnLastOpenedDoc.newValue.decided;
+      }
     });
   } catch (e) {
     storageLoaded = true;
@@ -1007,12 +1015,17 @@
         menu.style.left = Math.max(4, r.left) + 'px';
         menu.style.top = (r.bottom + 4) + 'px';
 
-        // 第一層選單 1：✍ 一鍵簽辦 ▸（展開第二級範本選單）
+        // 第一層選單 1：✍ 一鍵簽辦 ▸（已決行公文停用）
         const signItem = d.createElement('button');
         signItem.type = 'button';
-        signItem.style.cssText = menuItemCss + 'border-color:#bbf7d0;background:#f0fdf4;color:#14532d;';
-        signItem.innerHTML = '<span>✍ 一鍵簽辦</span><span style="font-size:11px;opacity:.8;">▸</span>';
-        const openSignSub = () => {
+        if (tnDocDecided) {
+          signItem.disabled = true;
+          signItem.style.cssText = menuItemCss + 'opacity:.55;cursor:not-allowed;color:#64748b;background:#f1f5f9;';
+          signItem.innerHTML = '<span>✍ 一鍵簽辦（已決行）</span>';
+        } else {
+          signItem.style.cssText = menuItemCss + 'border-color:#bbf7d0;background:#f0fdf4;color:#14532d;';
+          signItem.innerHTML = '<span>✍ 一鍵簽辦</span><span style="font-size:11px;opacity:.8;">▸</span>';
+          const openSignSub = () => {
           closeSub();
           subMenu = d.createElement('div');
           subMenu.id = 'gw-tn-hdn-submenu';
@@ -1077,13 +1090,14 @@
           });
           subMenu.appendChild(setupSub);
           d.body.appendChild(subMenu);
-        };
-        signItem.addEventListener('mouseenter', openSignSub);
-        signItem.addEventListener('click', (e2) => {
-          e2.preventDefault();
-          e2.stopPropagation();
-          if (subMenu) closeSub(); else openSignSub();
-        });
+          };
+          signItem.addEventListener('mouseenter', openSignSub);
+          signItem.addEventListener('click', (e2) => {
+            e2.preventDefault();
+            e2.stopPropagation();
+            if (subMenu) closeSub(); else openSignSub();
+          });
+        }
         menu.appendChild(signItem);
 
         const toB64 = (u8) => {
@@ -1242,7 +1256,7 @@
     }
     mountTainanCreateHdnBtn();
     for (const d of collectFrameDocs(window)) {
-      if (isNewDocTemplateContext(d)) {
+      if (isNewDocTemplateContext(d) || tnDocDecided) {
         const old = d.getElementById('gw-tn-toolbar');
         if (old) old.remove();
         continue;

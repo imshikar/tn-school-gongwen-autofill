@@ -92,7 +92,8 @@
       html.gw-hide-post .gw-btn.post, html.gw-hide-save .gw-btn.save, html.gw-hide-email .gw-btn.email,
       html.gw-hide-sign .gw-btn.sign, html.gw-hide-archive .gw-btn.archive { display: none !important; }
       .gw-btn.email { background: #0f766e; border-color: #0f766e; }
-      .gw-btn.batch-archive { background: #1d4ed8; border-color: #1d4ed8; margin-left: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; vertical-align: middle; }
+      .gw-btn.batch-archive { background: #1d4ed8; border-color: #1d4ed8; color: #fff; margin-left: 0; padding: 4px 12px; border-radius: 6px; font-size: 13px; font-weight: 700; vertical-align: middle; line-height: 1.4; }
+      .gw-btn.batch-archive:hover { background: #1e40af; border-color: #1e40af; }
       .gw-sm-tpl.rec { border: 2px solid #eab308; background: #fefce8; }
       .gw-sm-tpl.rec:hover { background: #fef9c3; }
       .gw-rec-pill { display: inline-block; margin-right: 4px; padding: 0 6px; border-radius: 999px; background: #f59e0b; color: #fff; font-size: 11px; font-weight: 700; vertical-align: middle; }
@@ -172,10 +173,10 @@
         font: 13.5px/1.5 "Microsoft JhengHei", sans-serif; color: #14532d; text-align: left; }
       .gw-odis-done button { font: inherit; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 10px; cursor: pointer;
         border: 1px solid #15803d; background: #fff; color: #15803d; }
-      .gw-opt-btn { font: 12px/1.4 "Microsoft JhengHei", sans-serif; border-radius: 999px; padding: 2px 9px; margin-left: 6px;
-        cursor: pointer; border: 1px solid #8a4b08; background: #fdf6ec; color: #6b4a1c; white-space: nowrap; vertical-align: middle; }
-      .gw-opt-btn:hover { background: #f6e6cf; }
-      .gw-ver { font: 11px/1.2 "Microsoft JhengHei", sans-serif; color: #4b5563; margin-left: 6px; vertical-align: middle; opacity: .82; }
+      .gw-opt-btn { font: 600 13px/1.4 "Microsoft JhengHei", sans-serif; border-radius: 6px; padding: 4px 11px; margin-left: 0;
+        cursor: pointer; border: 1px solid #cbd5e1; background: #fff; color: #334155; white-space: nowrap; vertical-align: middle; }
+      .gw-opt-btn:hover { background: #f1f5f9; border-color: #94a3b8; }
+      .gw-ver { font: 600 11.5px/1.2 "Microsoft JhengHei", sans-serif; color: #64748b; margin-left: 2px; vertical-align: middle; }
       html.gw-compact .gw-btns .gw-btn.save, html.gw-compact .gw-btns .gw-btn.email { display: none !important; }
       .gw-btn.more { display: none; background: #475569; border-color: #475569; padding: 1px 7px; font-weight: 700; }
       html.gw-compact .gw-btns .gw-btn.more { display: inline-block; }
@@ -191,8 +192,10 @@
       .gw-grp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
       .gw-grp-chip { border: 1px solid #0f766e; background: #f0fdfa; color: #0f766e; border-radius: 999px; padding: 2px 10px; font: 700 12px/1.3 "Microsoft JhengHei", sans-serif; cursor: pointer; }
       .gw-grp-chip:hover { background: #ccfbf1; }
-      .gw-top-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 3px 6px; vertical-align: middle; text-align: left; }
-      .gw-top-tools.bar { display: flex; margin: 4px 0 6px; padding: 5px 10px; background: #e8f1fb; border: 1px solid #bfdbfe; border-radius: 6px; }
+      .gw-top-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 3px 6px; vertical-align: middle; text-align: left; }
+      .gw-top-title { font: 700 12.5px/1.4 "Microsoft JhengHei", sans-serif; color: #166534; white-space: nowrap; margin-left: auto; }
+      .gw-top-tools.bar { display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 6px 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 0; box-shadow: 0 1px 2px rgba(15,23,42,.04); position: relative; z-index: 2; }
+      .form-subpanel__btn-group { overflow: hidden !important; }
       .gw-top-tools .gw-toggle { margin-left: 0; }
       .gw-copy-list-btn { font: 12px/1.4 "Microsoft JhengHei", sans-serif; border-radius: 999px; padding: 2px 9px; margin-left: 6px; cursor: pointer; border: 1px solid #0f766e; background: #f0fdfa; color: #0f766e; white-space: nowrap; vertical-align: middle; }
       .gw-copy-list-btn:hover { background: #ccfbf1; }
@@ -459,8 +462,14 @@
       }
     }
 
-    // 3. 次優先：直接放在公文清單表格正上方
+    // 2.5 臺南 SPEED30：放在 .grid-box 外層正上方（搭配 .form-subpanel__btn-group overflow:hidden 不被第二排溢出遮擋）
+    const gridBox = doc.querySelector('.grid-box');
+    if (gridBox && gridBox.parentElement) return { kind: 'before', el: gridBox };
+
+    // 3. 次優先：直接放在公文清單表格（或 .k-grid）正上方
     const firstBtn = doc.querySelector('.gw-btns');
+    const grid = firstBtn && firstBtn.closest('.k-grid');
+    if (grid && grid.parentElement) return { kind: 'before', el: grid };
     const tbl = firstBtn && firstBtn.closest('table');
     if (tbl && tbl.parentElement) return { kind: 'before', el: tbl };
 
@@ -468,12 +477,8 @@
     return { kind: 'float', el: doc.body };
   }
   function placeToggle(doc) {
-    if (doc.querySelector('.gw-toggle') || !doc.querySelector('.gw-btns')) return;
-    const btn = doc.createElement('button');
-    btn.type = 'button';
-    btn.className = 'gw-toggle';
-    btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setHidden(!hidden); });
-    for (const ev of ['mousedown', 'mouseup', 'dblclick']) btn.addEventListener(ev, (e) => e.stopPropagation());
+    const hasTainanGrid = !!doc.querySelector('.grid-box, [data-role="grid"], a[data-speed-id="docNumber"]');
+    if (doc.querySelector('.gw-opt-btn') || (!doc.querySelector('.gw-btns') && !hasTainanGrid)) return;
 
     const buildExtras = () => {
       const nodes = [];
@@ -491,36 +496,11 @@
         });
         nodes.push(opt);
       }
-      if (!doc.querySelector('.gw-compact-btn')) {
-        const cmp = doc.createElement('button');
-        cmp.type = 'button';
-        cmp.className = 'gw-compact-btn';
-        for (const ev of ['mousedown', 'mouseup', 'dblclick']) cmp.addEventListener(ev, (e) => e.stopPropagation());
-        cmp.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setCompact(!compact); });
-        nodes.push(cmp);
-      }
-      if (!doc.querySelector('.gw-copy-list-btn')) {
-        const clb = doc.createElement('button');
-        clb.type = 'button';
-        clb.className = 'gw-copy-list-btn';
-        clb.textContent = '📋 複製清單';
-        clb.title = '一鍵複製本頁所有公文的「文號＋限辦日期＋主旨」，方便貼到 LINE 群或週會交辦';
-        for (const ev of ['mousedown', 'mouseup', 'dblclick']) clb.addEventListener(ev, (e) => e.stopPropagation());
-        clb.addEventListener('click', async (e) => {
-          e.preventDefault(); e.stopPropagation();
-          const lines = buildPageSummaryLines(doc);
-          if (!lines.length) { clb.textContent = '本頁無公文'; setTimeout(() => { clb.textContent = '📋 複製清單'; }, 1800); return; }
-          const tabName = activeTabLabel(doc);
-          const text = [`【${tabName}｜共 ${lines.length} 件】`, ...lines].join('\n');
-          try {
-            await navigator.clipboard.writeText(text);
-            clb.textContent = `✓ 已複製 ${lines.length} 件`;
-          } catch (err) {
-            clb.textContent = '⚠ 複製失敗';
-          }
-          setTimeout(() => { clb.textContent = '📋 複製清單'; }, 2400);
-        });
-        nodes.push(clb);
+      if (!doc.querySelector('.gw-top-title')) {
+        const title = doc.createElement('span');
+        title.className = 'gw-top-title';
+        title.textContent = '⚡ 公文小幫手';
+        nodes.push(title);
       }
       if (EXT_VER && !doc.querySelector('.gw-ver')) {
         const v = doc.createElement('span');
@@ -528,31 +508,17 @@
         v.textContent = 'v' + EXT_VER;
         nodes.push(v);
       }
-      if (!doc.querySelector('.gw-stat-pill')) {
-        const sp = doc.createElement('button');
-        sp.type = 'button';
-        sp.className = 'gw-stat-pill';
-        sp.hidden = true;
-        for (const ev of ['mousedown', 'mouseup', 'dblclick']) sp.addEventListener(ev, (e) => e.stopPropagation());
-        sp.addEventListener('click', (e) => {
-          e.preventDefault(); e.stopPropagation();
-          try { chrome.runtime.sendMessage({ type: 'GW_OPEN_OPTIONS' }); } catch (err) { if (isCtxInvalid(err)) showReloadCard(doc); }
-        });
-        nodes.push(sp);
-        try { chrome.storage.local.get('gwStats', (r) => renderStatPill(doc, r && r.gwStats)); } catch (e) { /* ignore */ }
-      }
       return nodes;
     };
 
     const host = findToolbarHost(doc);
     if (host.kind === 'after') {
-      host.el.insertAdjacentElement('afterend', btn);
-      let prev = btn;
+      let prev = host.el;
       for (const n of buildExtras()) { prev.insertAdjacentElement('afterend', n); prev = n; }
     } else if (host.kind === 'inside' || host.kind === 'prepend' || host.kind === 'before') {
       const bar = doc.createElement('div');
       bar.className = host.kind === 'before' ? 'gw-top-tools bar' : 'gw-top-tools';
-      bar.append(btn, ...buildExtras());
+      bar.append(...buildExtras());
       if (host.kind === 'inside') {
         host.el.style.textAlign = 'left';
         host.el.appendChild(bar);
@@ -562,12 +528,7 @@
       } else {
         host.el.insertAdjacentElement('beforebegin', bar);
       }
-    } else {
-      btn.classList.add('float');
-      doc.body.appendChild(btn);
     }
-    applyHidden();
-    applyCompact();
   }
   try {
     chrome.storage.local.get([HIDE_KEY, COMPACT_KEY, 'gwStats'], (r) => {
@@ -1778,7 +1739,9 @@
         const tr = docLink.closest('tr');
         const meta = tr ? rowMeta(tr) : null;
         if (meta && meta.docNo) {
-          try { chrome.storage.local.set({ tnLastOpenedDoc: { ...meta, ts: Date.now() } }); } catch (err) { /* ignore */ }
+          const decCell = kendoCellByField(tr, 'DecisionDate');
+          const decided = isTainanArchiveRow(tr) || !!(decCell && cleanCellText(decCell).trim());
+          try { chrome.storage.local.set({ tnLastOpenedDoc: { ...meta, decided, ts: Date.now() } }); } catch (err) { /* ignore */ }
         }
       }
     }, true);
