@@ -50,6 +50,21 @@ jobs:
           echo "version=${MANIFEST_VER}" >> "$GITHUB_OUTPUT"
           echo "zip_name=${ZIP_NAME}" >> "$GITHUB_OUTPUT"
 
+      - name: Sync manifest.json version from tag
+        run: |
+          TAG_VER="${{ steps.meta.outputs.tag }}"
+          TAG_VER="${TAG_VER#v}"
+          node -e "
+            const fs = require('fs');
+            const p = 'extension/manifest.json';
+            const m = JSON.parse(fs.readFileSync(p, 'utf8'));
+            if (/^\d+(\.\d+){0,3}$/.test('${TAG_VER}') && m.version !== '${TAG_VER}') {
+              m.version = '${TAG_VER}';
+              fs.writeFileSync(p, JSON.stringify(m, null, 2) + '\n');
+              console.log('Updated manifest.json version to', m.version);
+            }
+          "
+
       - name: Package extension ZIP
         run: |
           mkdir -p dist
