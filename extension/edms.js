@@ -179,9 +179,9 @@
       @keyframes gw-toast-in { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: translateY(0); } }
       .toast.show { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
       .toast.err { background: rgba(127, 29, 29, .96); border-top-color: #f87171; }
-      .toast-body { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 1; min-width: 0; flex-wrap: wrap; }
+      .toast-body { display: flex; align-items: center; justify-content: flex-start; gap: 12px; flex: 1; min-width: 0; flex-wrap: wrap; }
       .toast-msg { font-size: 13px; line-height: 1.4; font-weight: 500; white-space: pre-line; }
-      .toast-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+      .toast-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; order: -1; }
       .toast-btn { border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; padding: 4px 11px; font-size: 12.5px; font-weight: 700; cursor: pointer; background: rgba(255, 255, 255, .1); color: #e2e8f0; transition: background .12s ease, transform .1s ease; white-space: nowrap; }
       .toast-btn.pri { border-color: #22c55e; background: #16a34a; color: #fff; box-shadow: 0 2px 8px rgba(22, 163, 74, .35); }
       .toast-btn:hover { background: rgba(255, 255, 255, .2); transform: translateY(-1px); }
@@ -751,10 +751,10 @@
       ? isTnOk
         ? `✓ 已填好${ev.data.steps.includes('檔號') ? '分類號與' : ''}擬辦內容，請確認後決定是否傳送下一關。`
         : ev.data.steps.includes('傳送')
-        ? `✓ 已填好便簽並送出（${ev.data.msg}）。`
-        : (ev.data.steps.includes('會辦單位')
-        ? '✓ 已填好便簽：檔號、決行層級、內容、會辦單位（設定會辦時公文系統已自動存成草稿，尚未傳送）。請檢查內容，有改再按「儲存」，最後自己按「傳送」。'
-        : '✓ 已填好便簽：檔號、決行層級、內容。請檢查後自己按「儲存」與「傳送」。')
+          ? `✓ 已填好便簽並送出（${ev.data.msg}）。`
+          : (ev.data.steps.includes('會辦單位')
+            ? '✓ 已填好便簽：檔號、決行層級、內容、會辦單位（設定會辦時公文系統已自動存成草稿，尚未傳送）。請檢查內容，有改再按「儲存」，最後自己按「傳送」。'
+            : '✓ 已填好便簽：檔號、決行層級、內容。請檢查後自己按「儲存」與「傳送」。')
       : `✗ 自動${ev.data.steps.includes('內容') ? '傳送' : '填入'}停在「${(ev.data.steps.includes('內容') ? '傳送' : ['便簽', '檔號', '決行層級', '內容', '會辦單位'][ev.data.steps.length]) || ''}」：${ev.data.msg}（已完成：${ev.data.steps.join('、') || '無'}）`;
     // 是設定填錯造成的：直接打開「我的設定」停在那一格
     const fix = !ev.data.ok && ev.data.fix;
@@ -762,17 +762,19 @@
     const help = ev.data.ok ? '' : buildHelpHint(ev.data.msg, ev.data.steps);
     const actions = ev.data.ok
       ? (isTnOk ? [
-          { label: '🚀 傳送下一關', pri: true, onClick: () => {
+        {
+          label: '🚀 傳送下一關', pri: true, onClick: () => {
             say('正在觸發傳送下一關…', false, 0);
             window.postMessage({ type: 'GW_TN_SEND_NEXT' }, '*');
-          } },
-          { label: '稍後自己送', onClick: () => toast.classList.remove('show') },
-        ] : null)
+          }
+        },
+        { label: '稍後自己送', onClick: () => toast.classList.remove('show') },
+      ] : null)
       : [
-          { label: '⚙ 修改我的檔號／範本', onClick: () => openFix(fix ? { ...fix, tpl: jobLabel } : { field: 'cls', msg: '請核對貴校已立案的分類號與案次號' }) },
-          { label: '✍ 重開簽辦面板', onClick: () => { toast.classList.remove('show'); setPanelOpen(true); } },
-          { label: '💬 回報／許願', onClick: () => window.open('https://cagoooo.github.io/Akai/wish/', '_blank', 'noopener,noreferrer') },
-        ];
+        { label: '⚙ 修改我的檔號／範本', onClick: () => openFix(fix ? { ...fix, tpl: jobLabel } : { field: 'cls', msg: '請核對貴校已立案的分類號與案次號' }) },
+        { label: '✍ 重開簽辦面板', onClick: () => { toast.classList.remove('show'); setPanelOpen(true); } },
+        { label: '💬 回報／許願', onClick: () => window.open('https://cagoooo.github.io/Akai/wish/', '_blank', 'noopener,noreferrer') },
+      ];
     say(fix ? `${msg}（已自動打開「⚙ 我的設定」）${help}` : `${msg}${help}`, !ev.data.ok, ev.data.ok ? (isTnOk ? 0 : 12000) : 0, actions); // 台南填完留著等選擇是否傳送下一關
     for (const d of collectFrameDocs(window)) {
       const tbMsg = d.getElementById('gw-tn-tb-msg');
@@ -1026,70 +1028,70 @@
           signItem.style.cssText = menuItemCss + 'border-color:#bbf7d0;background:#f0fdf4;color:#14532d;';
           signItem.innerHTML = '<span>✍ 一鍵簽辦</span><span style="font-size:11px;opacity:.8;">▸</span>';
           const openSignSub = () => {
-          closeSub();
-          subMenu = d.createElement('div');
-          subMenu.id = 'gw-tn-hdn-submenu';
-          subMenu.style.cssText = 'position:fixed;z-index:2147483001;min-width:240px;max-width:320px;max-height:70vh;overflow-y:auto;background:#fff;border:2px solid #167942;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:6px;font:13px/1.45 "Microsoft JhengHei",sans-serif;color:#1c2a21;text-align:left;';
-          const sr = signItem.getBoundingClientRect();
-          const winW = d.defaultView ? d.defaultView.innerWidth : window.innerWidth;
-          const left = sr.right + 250 > winW ? Math.max(4, sr.left - 248) : sr.right + 4;
-          subMenu.style.left = left + 'px';
-          subMenu.style.top = Math.max(4, sr.top) + 'px';
-          const subChkWrap = d.createElement('label');
-          subChkWrap.style.cssText = 'display:flex;align-items:center;gap:6px;padding:4px 6px 6px;margin-bottom:5px;border-bottom:1px solid #e2e8f0;font-size:12.5px;font-weight:700;color:#14532d;cursor:pointer;user-select:none;';
-          const subChk = d.createElement('input');
-          subChk.type = 'checkbox';
-          subChk.checked = tnClearShuoMing;
-          subChk.addEventListener('click', (e2) => e2.stopPropagation());
-          subChk.addEventListener('change', () => {
-            tnClearShuoMing = subChk.checked;
-            try { chrome.storage.local.set({ tnClearShuoMing }); } catch (err) { /* ignore */ }
-            for (const fd of collectFrameDocs(window)) {
-              const tbChk = fd.getElementById('gw-tn-clear-sm');
-              if (tbChk) tbChk.checked = tnClearShuoMing;
-            }
-          });
-          subChkWrap.addEventListener('click', (e2) => e2.stopPropagation());
-          subChkWrap.append(subChk, d.createTextNode('清除說明段（從第一行加入擬辦：）'));
-          subMenu.appendChild(subChkWrap);
-          const list = globalThis.GW_SIGN_TEMPLATES || [];
-          const rec = globalThis.GW_RECOMMEND_TEMPLATE ? globalThis.GW_RECOMMEND_TEMPLATE(list, readSubjectHint()) : null;
-          if (!list.length) {
-            const empty = d.createElement('div');
-            empty.style.cssText = 'padding:6px 8px;color:#475569;font-size:12.5px;';
-            empty.textContent = '尚未設定範本，請點下方「⚙ 設定範本」';
-            subMenu.appendChild(empty);
-          } else {
-            list.forEach((t, i) => {
-              const item = d.createElement('button');
-              item.type = 'button';
-              item.style.cssText = 'display:block;width:100%;text-align:left;margin:0 0 4px;padding:5px 8px;border:1px solid '
-                + (rec && rec.index === i ? '#eab308;background:#fefce8' : '#bbf7d0;background:#f0fdf4')
-                + ';border-radius:5px;cursor:pointer;font:inherit;color:#14532d;';
-              item.textContent = (rec && rec.index === i ? '★ ' : '') + t.label;
-              item.title = t.text || t.label;
-              item.addEventListener('click', (e2) => {
-                e2.preventDefault();
-                e2.stopPropagation();
-                closeMenu();
-                setHdnStatus('進入簡易簽辦並填入中…');
-                const defCls = (globalThis.GW_FILE_CLASSES && globalThis.GW_FILE_CLASSES[0]) || { cls: '', caseNo: '01' };
-                run({ docNo: pageDocNo(), label: t.label, text: t.text, level: t.level, fileClass: defCls.cls || '', caseNo: defCls.caseNo || '01', autoSend: false, clearShuoMing: tnClearShuoMing });
-              });
-              subMenu.appendChild(item);
+            closeSub();
+            subMenu = d.createElement('div');
+            subMenu.id = 'gw-tn-hdn-submenu';
+            subMenu.style.cssText = 'position:fixed;z-index:2147483001;min-width:240px;max-width:320px;max-height:70vh;overflow-y:auto;background:#fff;border:2px solid #167942;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:6px;font:13px/1.45 "Microsoft JhengHei",sans-serif;color:#1c2a21;text-align:left;';
+            const sr = signItem.getBoundingClientRect();
+            const winW = d.defaultView ? d.defaultView.innerWidth : window.innerWidth;
+            const left = sr.right + 250 > winW ? Math.max(4, sr.left - 248) : sr.right + 4;
+            subMenu.style.left = left + 'px';
+            subMenu.style.top = Math.max(4, sr.top) + 'px';
+            const subChkWrap = d.createElement('label');
+            subChkWrap.style.cssText = 'display:flex;align-items:center;gap:6px;padding:4px 6px 6px;margin-bottom:5px;border-bottom:1px solid #e2e8f0;font-size:12.5px;font-weight:700;color:#14532d;cursor:pointer;user-select:none;';
+            const subChk = d.createElement('input');
+            subChk.type = 'checkbox';
+            subChk.checked = tnClearShuoMing;
+            subChk.addEventListener('click', (e2) => e2.stopPropagation());
+            subChk.addEventListener('change', () => {
+              tnClearShuoMing = subChk.checked;
+              try { chrome.storage.local.set({ tnClearShuoMing }); } catch (err) { /* ignore */ }
+              for (const fd of collectFrameDocs(window)) {
+                const tbChk = fd.getElementById('gw-tn-clear-sm');
+                if (tbChk) tbChk.checked = tnClearShuoMing;
+              }
             });
-          }
-          const setupSub = d.createElement('button');
-          setupSub.type = 'button';
-          setupSub.style.cssText = 'display:block;width:100%;text-align:left;margin-top:2px;padding:4px 8px;border:1px solid #cbd5e1;background:#f8fafc;border-radius:5px;cursor:pointer;font:12px/1.4 "Microsoft JhengHei",sans-serif;color:#334155;';
-          setupSub.textContent = '⚙ 修改簽辦範本';
-          setupSub.addEventListener('click', (e2) => {
-            e2.stopPropagation();
-            closeMenu();
-            try { chrome.runtime.sendMessage({ type: 'GW_OPEN_OPTIONS' }); } catch (err) { /* ignore */ }
-          });
-          subMenu.appendChild(setupSub);
-          d.body.appendChild(subMenu);
+            subChkWrap.addEventListener('click', (e2) => e2.stopPropagation());
+            subChkWrap.append(subChk, d.createTextNode('清除說明段（從第一行加入擬辦：）'));
+            subMenu.appendChild(subChkWrap);
+            const list = globalThis.GW_SIGN_TEMPLATES || [];
+            const rec = globalThis.GW_RECOMMEND_TEMPLATE ? globalThis.GW_RECOMMEND_TEMPLATE(list, readSubjectHint()) : null;
+            if (!list.length) {
+              const empty = d.createElement('div');
+              empty.style.cssText = 'padding:6px 8px;color:#475569;font-size:12.5px;';
+              empty.textContent = '尚未設定範本，請點下方「⚙ 設定範本」';
+              subMenu.appendChild(empty);
+            } else {
+              list.forEach((t, i) => {
+                const item = d.createElement('button');
+                item.type = 'button';
+                item.style.cssText = 'display:block;width:100%;text-align:left;margin:0 0 4px;padding:5px 8px;border:1px solid '
+                  + (rec && rec.index === i ? '#eab308;background:#fefce8' : '#bbf7d0;background:#f0fdf4')
+                  + ';border-radius:5px;cursor:pointer;font:inherit;color:#14532d;';
+                item.textContent = (rec && rec.index === i ? '★ ' : '') + t.label;
+                item.title = t.text || t.label;
+                item.addEventListener('click', (e2) => {
+                  e2.preventDefault();
+                  e2.stopPropagation();
+                  closeMenu();
+                  setHdnStatus('進入簡易簽辦並填入中…');
+                  const defCls = (globalThis.GW_FILE_CLASSES && globalThis.GW_FILE_CLASSES[0]) || { cls: '', caseNo: '01' };
+                  run({ docNo: pageDocNo(), label: t.label, text: t.text, level: t.level, fileClass: defCls.cls || '', caseNo: defCls.caseNo || '01', autoSend: false, clearShuoMing: tnClearShuoMing });
+                });
+                subMenu.appendChild(item);
+              });
+            }
+            const setupSub = d.createElement('button');
+            setupSub.type = 'button';
+            setupSub.style.cssText = 'display:block;width:100%;text-align:left;margin-top:2px;padding:4px 8px;border:1px solid #cbd5e1;background:#f8fafc;border-radius:5px;cursor:pointer;font:12px/1.4 "Microsoft JhengHei",sans-serif;color:#334155;';
+            setupSub.textContent = '⚙ 修改簽辦範本';
+            setupSub.addEventListener('click', (e2) => {
+              e2.stopPropagation();
+              closeMenu();
+              try { chrome.runtime.sendMessage({ type: 'GW_OPEN_OPTIONS' }); } catch (err) { /* ignore */ }
+            });
+            subMenu.appendChild(setupSub);
+            d.body.appendChild(subMenu);
           };
           signItem.addEventListener('mouseenter', openSignSub);
           signItem.addEventListener('click', (e2) => {

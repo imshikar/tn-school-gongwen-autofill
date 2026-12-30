@@ -948,20 +948,75 @@
       replyErr(String((err && err.message) || err));
     }
   });
+  function applyTainanFlowSend() {
+    for (const d of collectDocs(window)) {
+      const sel = d.getElementById('send_action');
+      if (!sel || !visible(sel) || sel.dataset.gwFlowDone) continue;
+      const opt = sel.querySelector('option[value="FlowSend"]');
+      if (!opt) continue;
+      sel.dataset.gwFlowDone = '1';
+      if (sel.value !== 'FlowSend') {
+        sel.value = 'FlowSend';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        try {
+          if (d.defaultView && typeof d.defaultView.change_act === 'function') d.defaultView.change_act();
+        } catch (e) { /* ignore */ }
+      }
+      if (!d.getElementById('gw-flow-highlight-style') && d.head) {
+        const st = d.createElement('style');
+        st.id = 'gw-flow-highlight-style';
+        st.textContent = [
+          '@keyframes gwFlowBtnPulse {',
+          '  0%, 100% { box-shadow: 0 0 0 3px #fef08a, 0 0 14px 4px rgba(22, 163, 74, 0.75); }',
+          '  50% { box-shadow: 0 0 0 6px #fde047, 0 0 22px 8px rgba(22, 163, 74, 0.95); }',
+          '}',
+          '.gw-flow-send-highlight {',
+          '  background: linear-gradient(180deg, #22c55e 0%, #15803d 100%) !important;',
+          '  color: #ffffff !important;',
+          '  border: 2px solid #14532d !important;',
+          '  outline: 3px solid #facc15 !important;',
+          '  outline-offset: 2px !important;',
+          '  font-weight: 700 !important;',
+          '  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35) !important;',
+          '  border-radius: 6px !important;',
+          '  cursor: pointer !important;',
+          '  animation: gwFlowBtnPulse 1.3s ease-in-out infinite !important;',
+          '}',
+        ].join('\n');
+        d.head.appendChild(st);
+      }
+      for (const id of ['elmSendB', 'elmSendA']) {
+        const sendBtn = d.getElementById(id);
+        if (sendBtn && visible(sendBtn)) {
+          sendBtn.classList.add('gw-flow-send-highlight');
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+  setInterval(applyTainanFlowSend, 300);
+
   window.addEventListener('message', async (ev) => {
     if (ev.source !== window || !ev.data || ev.data.type !== 'GW_TN_SEND_NEXT') return;
     const replySend = (ok, msg) => window.postMessage({ type: 'GW_TN_SEND_NEXT_DONE', ok, msg }, '*');
     try {
+      if (applyTainanFlowSend()) {
+        return replySend(true, '已自動選擇「下一關流程」，請確認收件者後自行按「確定傳送」');
+      }
       for (const d of collectDocs(window)) {
         const cand = [...d.querySelectorAll('a, button, input[type="button"], span.Menu')].find((el) =>
           visible(el) && /^(傳送下一關|送下一關|陳核|簽章存檔|傳送)$/.test((el.textContent || el.value || '').trim())
         );
         if (cand) {
           cand.click();
-          return replySend(true, `已點擊「${(cand.textContent || cand.value || '').trim()}」`);
+          const got = await waitFor(() => applyTainanFlowSend(), 8000, 150);
+          return replySend(true, got
+            ? '已自動選擇「下一關流程」，請確認收件者後自行按「確定傳送」'
+            : `已點擊「${(cand.textContent || cand.value || '').trim()}」，請在視窗中確認並按確定傳送`);
         }
       }
-      replySend(false, '找不到「傳送下一關／簽章存檔」按鈕，請手動點擊或將按鈕 HTML 貼給我對接');
+      replySend(false, '找不到「傳送下一關／簽章存檔」按鈕，請手動點擊上方「簽章存檔」');
     } catch (err) {
       replySend(false, String(err && err.message || err));
     }
