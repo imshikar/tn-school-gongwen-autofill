@@ -82,6 +82,44 @@
       replyWin.postMessage({ type: 'GWTN_RESULT', id, ok: false, error: String((err && err.message) || err) }, location.origin);
     }
   });
+  window.addEventListener('message', async (ev) => {
+    if (ev.source !== window || ev.origin !== location.origin || !ev.data || ev.data.type !== 'GWTN_FETCH_NOTES') return;
+    const { id, docNos = [] } = ev.data;
+    const $ = window.jQuery || window.$;
+    if (!$) return window.postMessage({ type: 'GWTN_NOTES_RESULT', id, ok: false, notes: {} }, location.origin);
+    const infoUrl = $('#tab1').attr('data-speed-url') || '/SPEED30/api/AjaxData/GetDocInformation?supportAuthorization=False';
+    const tok = $('input[name="__RequestVerificationToken"]').val() || '';
+    const fmtDt = (v) => {
+      if (!v) return '';
+      const d = new Date(v);
+      if (isNaN(d)) return '';
+      return `${d.getFullYear() - 1911}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+    const notes = {};
+    const queue = [...docNos];
+    const workers = Array.from({ length: Math.min(5, queue.length) }, async () => {
+      while (queue.length) {
+        const docNo = queue.shift();
+        const rec = findGridRecordByDocNo(docNo);
+        if (!rec) continue;
+        try {
+          const it = rec.item.toJSON();
+          it.FunctionId = rec.funcId;
+          if (tok) it.__RequestVerificationToken = tok;
+          const r = await $.post(infoUrl, it);
+          const t1 = r && r.Tab1Info;
+          if (t1) {
+            notes[docNo] = {
+              note: String(t1.DecisionDescription || '').replace(/\s+/g, ' ').trim(),
+              commitDate: fmtDt(t1.DecisionDate),
+            };
+          }
+        } catch (e) { /* 單筆失敗不影響其他筆 */ }
+      }
+    });
+    await Promise.all(workers);
+    window.postMessage({ type: 'GWTN_NOTES_RESULT', id, ok: true, notes }, location.origin);
+  });
 
   let busy = false;
   window.addEventListener('message', async (ev) => {

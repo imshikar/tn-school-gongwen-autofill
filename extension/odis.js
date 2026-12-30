@@ -109,12 +109,18 @@
       .gw-mbtn.pri { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
       .gw-mbtn.pri.email { background: #0f766e; border-color: #0f766e; }
       .gw-mbtn.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; }
-      .gw-batch-row { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 7px; cursor: pointer; }
-      .gw-batch-row:hover { background: #f8fafc; }
+      .gw-batch-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 8px; cursor: pointer; background: #fff; transition: border-color .12s ease, background .12s ease; }
+      .gw-batch-row:hover { background: #f8fafc; border-color: #cbd5e1; }
       .gw-batch-row input { width: 17px; height: 17px; margin-top: 3px; flex: none; }
-      .gw-batch-info { flex: 1; min-width: 0; }
-      .gw-batch-subj { font-weight: 700; color: #0f172a; word-break: break-word; }
-      .gw-batch-meta { font-size: 12.5px; color: #475569; margin-top: 2px; }
+      .gw-batch-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+      .gw-batch-meta { font-size: 12px; color: #64748b; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .gw-batch-docno { font-weight: 700; color: #1e3a8a; background: #eff6ff; border-radius: 4px; padding: 0 6px; }
+      .gw-batch-subj { font-weight: 700; color: #0f172a; word-break: break-word; line-height: 1.45; }
+      .gw-batch-note { display: flex; align-items: baseline; gap: 6px; padding: 5px 10px; border-radius: 6px; font-size: 13px; font-weight: 700; line-height: 1.45; word-break: break-word; border: 1px solid #e2e8f0; border-left-width: 4px; }
+      .gw-batch-note.good { background: #f0fdf4; color: #166534; border-color: #bbf7d0; border-left-color: #16a34a; }
+      .gw-batch-note.warn { background: #fffbeb; color: #92400e; border-color: #fde68a; border-left-color: #d97706; }
+      .gw-batch-note.none { background: #f8fafc; color: #64748b; border-color: #e2e8f0; border-left-color: #94a3b8; font-weight: 500; }
+      .gw-batch-note-lbl { font-size: 12px; opacity: .82; flex: none; }
       .gw-note-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; margin-left: 6px; }
       .gw-note-pill.good { background: #dcfce7; color: #166534; }
       .gw-note-pill.warn { background: #fef3c7; color: #92400e; }
@@ -912,7 +918,7 @@
   function noteBadgeInfo(note) {
     if (/如擬/.test(note)) return { cls: 'good', label: note };
     if (/^(悉|閱|准|可|照辦|依擬)/.test(note)) return { cls: 'warn', label: note };
-    if (note) return { cls: 'warn', label: note.slice(0, 16) };
+    if (note) return { cls: 'warn', label: note };
     return { cls: 'none', label: '未讀到批示・請人工確認' };
   }
   // ---------- 相容 input／a／img 的公文系統按鈕選取器 ----------
@@ -984,7 +990,9 @@
       if (tr.querySelector('a[data-speed-id="docNumber"]') && isTainanArchiveRow(tr)) {
         const meta = rowMeta(tr);
         if (!meta.docNo) continue;
-        out.push({ tr, tainan: true, docNo: meta.docNo, subject: meta.subject, date: meta.date, commitDate: '', agency: meta.agency, note: '' });
+        const decCell = kendoCellByField(tr, 'DecisionDate');
+        const decisionStatus = decCell ? cleanCellText(decCell).replace(/\s+/g, '') : '決存';
+        out.push({ tr, tainan: true, decisionStatus, docNo: meta.docNo, subject: meta.subject, date: meta.date, commitDate: '', agency: meta.agency, note: '' });
         continue;
       }
       const send = tr.querySelector(SEL_GDMS_MSG);
@@ -1101,6 +1109,21 @@
       setTimeout(() => startArchiveItem(hit, doc), 1200);
     } catch (e) { /* ignore */ } finally { batchTicking = false; }
   }
+  function fetchTainanNotes(doc, docNos) {
+    const win = doc.defaultView || window;
+    return new Promise((resolve) => {
+      const id = (crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now() + Math.random());
+      const timer = setTimeout(() => { win.removeEventListener('message', onRes); resolve({}); }, 20000);
+      function onRes(e) {
+        if (e.source !== win || e.origin !== win.location.origin || !e.data || e.data.type !== 'GWTN_NOTES_RESULT' || e.data.id !== id) return;
+        clearTimeout(timer);
+        win.removeEventListener('message', onRes);
+        resolve((e.data && e.data.notes) || {});
+      }
+      win.addEventListener('message', onRes);
+      win.postMessage({ type: 'GWTN_FETCH_NOTES', id, docNos }, win.location.origin);
+    });
+  }
   function openBatchArchiveModal(doc) {
     const prev = doc.getElementById('gw-batch-modal');
     if (prev) prev.remove();
@@ -1110,34 +1133,40 @@
     const back = doc.createElement('div');
     back.id = 'gw-batch-modal';
     back.className = 'gw-modal-back';
+    const isTainanList = cands.some((c) => c.tainan);
+    let hasRuNi = cands.some((c) => /如擬/.test(c.note || ''));
     const hasAnyNote = cands.some((c) => !!(c.note || '').trim());
-    const hasRuNi = cands.some((c) => /如擬/.test(c.note || ''));
-    const introHtml = hasAnyNote
+    const introHtml = isTainanList
+      ? `為確保安全，下方名單<b>預設全部不勾選</b>！請核對主管批示（<span class="gw-note-pill good">如擬</span> 綠標、<span class="gw-note-pill warn">可／悉／閱</span> 黃標）後再勾選要歸檔的公文，系統會逐件自動選擇「單位檔案室(存查)」並送出歸檔。`
+      : hasAnyNote
       ? `為確保安全，下方名單<b>預設全部不勾選</b>！請核對主管批示（<span class="gw-note-pill good">如擬</span> 綠標、<span class="gw-note-pill warn">悉／閱</span> 黃標）後再勾選要歸檔的公文。系統會逐件依序送出，遇憑證視窗會自動暫停等您確認。`
       : `為確保安全，下方名單<b>預設全部不勾選</b>！本頁清單未顯示主管批示欄，請直接核對主旨與決行時間後再勾選或按「全選」。系統會逐件依序送出，遇憑證視窗會自動暫停等您確認。`;
     const onlyOkTitle = hasRuNi
       ? '只勾選批示含「如擬」的可見公文'
-      : (hasAnyNote ? '本頁沒有批示含「如擬」的公文' : '本頁清單未顯示批示欄，請核對主旨後勾選或按「全選」');
+      : (isTainanList ? '正在讀取批閱內容（或本頁無「如擬」）' : (hasAnyNote ? '本頁沒有批示含「如擬」的公文' : '本頁清單未顯示批示欄，請核對主旨後勾選或按「全選」'));
     back.innerHTML = `<div class="gw-modal" role="dialog" aria-modal="true" aria-label="決行存查批次歸檔核對">
       <div class="gw-modal-h"><span>🗄 決行存查・批次歸檔核對（共 ${cands.length} 件）</span><button type="button" class="gw-modal-x" aria-label="關閉">✕</button></div>
       <div class="gw-modal-b">
         <p style="margin:0 0 10px;font-size:13px;color:#334155;">${introHtml}</p>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
-          <input type="text" id="gw-bm-search" placeholder="🔍 篩選文號／主旨／機關／時間…" style="flex:1;min-width:160px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;font-size:13px;">
+          <input type="text" id="gw-bm-search" placeholder="🔍 篩選文號／主旨／機關／批示…" style="flex:1;min-width:160px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;font-size:13px;">
           <button type="button" class="gw-mbtn" id="gw-bm-all" title="勾選目前顯示的所有公文">全選</button>
           <button type="button" class="gw-mbtn" id="gw-bm-only-ok" ${hasRuNi ? '' : 'disabled'} title="${esc(onlyOkTitle)}">只勾「如擬」</button>
           <button type="button" class="gw-mbtn" id="gw-bm-none" title="取消勾選所有公文">取消全選</button>
         </div>
         <div id="gw-bm-list">${cands.map((c, i) => {
-          const b = noteBadgeInfo(c.note);
+          const b = c.tainan && !c.note
+            ? { cls: 'none', label: '讀取批閱中…' }
+            : noteBadgeInfo(c.note);
           const dateLabel = c.commitDate ? `決行 ${c.commitDate}` : (c.date || '');
           const metaText = [c.agency, dateLabel].filter(Boolean).join('｜');
           const hay = [c.docNo, c.subject, c.agency, c.note, c.commitDate || c.date].join(' ').toLowerCase();
           return `<label class="gw-batch-row" data-hay="${esc(hay)}">
             <input type="checkbox" data-i="${i}" data-note="${esc(c.note)}">
             <div class="gw-batch-info">
-              <div class="gw-batch-subj">${esc(c.docNo)}　${esc(c.subject || '（無主旨）')}<span class="gw-note-pill ${b.cls}">${esc(b.label)}</span></div>
-              ${metaText ? `<div class="gw-batch-meta">${esc(metaText)}</div>` : ''}
+              <div class="gw-batch-meta"><span class="gw-batch-docno">${esc(c.docNo)}</span><span class="gw-batch-meta-txt">${esc(metaText)}</span></div>
+              <div class="gw-batch-subj">${esc(c.subject || '（無主旨）')}</div>
+              <div class="gw-batch-note ${b.cls}"><span class="gw-batch-note-lbl">✍ 批閱：</span><span class="gw-batch-note-txt">${esc(b.label)}</span></div>
             </div>
           </label>`;
         }).join('')}</div>
@@ -1179,7 +1208,8 @@
       });
       refresh();
     });
-    back.querySelector('#gw-bm-only-ok').addEventListener('click', () => {
+    const onlyOkBtn = back.querySelector('#gw-bm-only-ok');
+    if (onlyOkBtn) onlyOkBtn.addEventListener('click', () => {
       if (!hasRuNi) return;
       boxes.forEach((cb) => {
         const row = cb.closest('.gw-batch-row');
@@ -1203,6 +1233,20 @@
         const stopBtn = doc.getElementById('gw-bb-stop');
         if (stopBtn) stopBtn.addEventListener('click', () => { tainanBatchCancelled = true; });
       };
+      const isElVisible = (el) => {
+        if (!el || !el.getClientRects().length) return false;
+        const cs = (doc.defaultView || window).getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden';
+      };
+      const waitBatchPause = async (docNo, reason, remQueue) => {
+        renderBatchBar(doc, { active: true, paused: true, queue: remQueue, done, current: docNo, reason });
+        return new Promise((resolve) => {
+          const stopBtn = doc.getElementById('gw-bb-stop');
+          const resBtn = doc.getElementById('gw-bb-resume');
+          if (stopBtn) stopBtn.addEventListener('click', () => { tainanBatchCancelled = true; resolve(false); }, { once: true });
+          if (resBtn) resBtn.addEventListener('click', () => resolve(true), { once: true });
+        });
+      };
       for (let i = 0; i < queue.length; i++) {
         if (tainanBatchCancelled) break;
         const item = queue[i];
@@ -1216,26 +1260,44 @@
         const res = await archiveTainanRow(doc, hit.tr);
         if (tainanBatchCancelled) break;
         if (!res.ok) {
-          const pausedState = { active: true, paused: true, queue: queue.slice(i), done, current: item.docNo, reason: res.msg || '請確認視窗內容' };
-          renderBatchBar(doc, pausedState);
-          const cont = await new Promise((resolve) => {
-            const stopBtn = doc.getElementById('gw-bb-stop');
-            const resBtn = doc.getElementById('gw-bb-resume');
-            if (stopBtn) stopBtn.addEventListener('click', () => { tainanBatchCancelled = true; resolve(false); }, { once: true });
-            if (resBtn) resBtn.addEventListener('click', () => resolve(true), { once: true });
-          });
+          const cont = await waitBatchPause(item.docNo, res.msg || '請確認視窗內容', queue.slice(i));
           if (!cont) break;
           done.push(item.docNo);
-        } else {
-          done.push(item.docNo);
+          continue;
         }
-        // 等待進度條與彈窗關閉，再送下一筆
+        // 1. 等待「決行歸檔註記」彈窗關閉與系統進度條／遮罩結束
         const end = Date.now() + 15000;
-        while (Date.now() < end && doc.querySelector('form#NoteDecisionAndSendArchiveInfo')) {
+        while (Date.now() < end) {
           if (tainanBatchCancelled) break;
+          const f = doc.querySelector('form#NoteDecisionAndSendArchiveInfo');
+          const modalOpen = !!(f && isElVisible(f.closest('.k-window') || f));
+          const block = doc.getElementById('blockUI');
+          const blocking = !!(block && isElVisible(block));
+          const kLoad = doc.querySelector('.k-loading-mask');
+          const loading = !!(kLoad && isElVisible(kLoad));
+          if (!modalOpen && !blocking && !loading) break;
           await new Promise((r) => setTimeout(r, 200));
         }
-        await new Promise((r) => setTimeout(r, 800));
+        if (tainanBatchCancelled) break;
+        // 2. 實際核對清單：確認該筆文號已從可歸檔清單移除（代表 Grid 已刷新且歸檔成功）
+        const checkEnd = Date.now() + 5000;
+        let stillThere = true;
+        while (Date.now() < checkEnd) {
+          if (tainanBatchCancelled) break;
+          stillThere = getArchiveCandidates(doc).some((c) => c.docNo === item.docNo);
+          if (!stillThere) break;
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        if (tainanBatchCancelled) break;
+        if (stillThere) {
+          const f = doc.querySelector('form#NoteDecisionAndSendArchiveInfo');
+          const errEl = f && f.querySelector('.field-validation-error, .validation-summary-errors');
+          const errTxt = errEl ? (errEl.textContent || '').trim() : '';
+          const cont = await waitBatchPause(item.docNo, errTxt ? `送出失敗（${errTxt}）` : `文號 ${item.docNo} 仍在清單上，請確認是否已歸檔完成`, queue.slice(i));
+          if (!cont) break;
+        }
+        done.push(item.docNo);
+        await new Promise((r) => setTimeout(r, 500));
       }
       renderBatchBar(doc, null);
       if (!tainanBatchCancelled) {
@@ -1258,6 +1320,37 @@
     });
     doc.body.appendChild(back);
     releaseFocus = trapFocus(back, doc.querySelector('.gw-btn.batch-archive'));
+    if (isTainanList) {
+      fetchTainanNotes(doc, cands.map((c) => c.docNo)).then((notes) => {
+        if (!back.isConnected) return;
+        const rows = [...back.querySelectorAll('#gw-bm-list .gw-batch-row')];
+        cands.forEach((c, i) => {
+          const info = notes[c.docNo] || {};
+          c.note = info.note || '';
+          if (info.commitDate) c.commitDate = info.commitDate;
+          const row = rows[i];
+          if (!row) return;
+          const cb = row.querySelector('input[type=checkbox]');
+          if (cb) cb.dataset.note = c.note;
+          const b = noteBadgeInfo(c.note);
+          const noteBox = row.querySelector('.gw-batch-note');
+          const noteTxt = row.querySelector('.gw-batch-note-txt');
+          if (noteBox) noteBox.className = `gw-batch-note ${b.cls}`;
+          if (noteTxt) noteTxt.textContent = b.label;
+          if (c.commitDate) {
+            const metaTxt = row.querySelector('.gw-batch-meta-txt');
+            const metaText = [c.agency, `決行 ${c.commitDate}`].filter(Boolean).join('｜');
+            if (metaTxt) metaTxt.textContent = metaText;
+          }
+          row.dataset.hay = [c.docNo, c.subject, c.agency, c.note, c.commitDate || c.date].join(' ').toLowerCase();
+        });
+        hasRuNi = cands.some((c) => /如擬/.test(c.note || ''));
+        if (onlyOkBtn) {
+          onlyOkBtn.disabled = !hasRuNi;
+          onlyOkBtn.title = hasRuNi ? '只勾選批示含「如擬」的可見公文' : '本頁沒有批示含「如擬」的公文';
+        }
+      });
+    }
   }
   function placeBatchArchiveBtn(doc) {
     if (!isCommitList() && !doc.querySelector('a[data-speed-id="docNumber"]')) return;
