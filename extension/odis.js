@@ -126,8 +126,8 @@
       .gw-note-pill.good { background: #dcfce7; color: #166534; }
       .gw-note-pill.warn { background: #fef3c7; color: #92400e; }
       .gw-note-pill.none { background: #f1f5f9; color: #475569; }
-      .gw-batch-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 8px; padding: 10px 14px; background: #eff6ff; border: 2px solid #2563eb; border-radius: 8px; font: 13.5px/1.5 "Microsoft JhengHei", sans-serif; color: #1e3a8a; text-align: left; }
-      .gw-batch-bar.paused { background: #fffbeb; border-color: #d97706; color: #78350f; }
+      .gw-batch-bar { position: fixed; left: 0; right: 0; bottom: 0; width: 100%; box-sizing: border-box; z-index: 2147483040; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0; padding: 10px 18px; background: #eff6ff; border-top: 2px solid #2563eb; border-radius: 0; box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.14); font: 13.5px/1.5 "Microsoft JhengHei", sans-serif; color: #1e3a8a; text-align: left; }
+      .gw-batch-bar.paused { background: #fffbeb; border-top-color: #d97706; color: #78350f; }
       .gw-email-field { width: 100%; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font: 14px/1.4 "Microsoft JhengHei", sans-serif; box-sizing: border-box; margin: 4px 0 10px; }
       .gw-email-preview { white-space: pre-wrap; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; font-size: 13px; max-height: 220px; overflow-y: auto; line-height: 1.6; }
       .gw-email-att { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 5px; font-size: 13px; }
@@ -168,8 +168,8 @@
         font: 13.5px/1.5 "Microsoft JhengHei", sans-serif; color: #422006; text-align: left; }
       .gw-odis-updated button { font: inherit; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 10px; cursor: pointer;
         border: 1px solid #a16207; background: #fff; color: #854d0e; }
-      .gw-odis-done { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px;
-        margin: 0 0 8px; padding: 9px 14px; background: #dcfce7; border: 2px solid #16a34a; border-radius: 8px;
+      .gw-odis-done { position: fixed; left: 0; right: 0; bottom: 0; width: 100%; box-sizing: border-box; z-index: 2147483045; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px;
+        margin: 0; padding: 10px 18px; background: #dcfce7; border-top: 2px solid #16a34a; border-radius: 0; box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.14);
         font: 13.5px/1.5 "Microsoft JhengHei", sans-serif; color: #14532d; text-align: left; }
       .gw-odis-done button { font: inherit; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 10px; cursor: pointer;
         border: 1px solid #15803d; background: #fff; color: #15803d; }
@@ -593,7 +593,7 @@
     btn.addEventListener('click', (e) => { e.stopPropagation(); bar.remove(); });
     for (const ev of ['mousedown', 'mouseup', 'dblclick']) bar.addEventListener(ev, (e) => e.stopPropagation());
     bar.append(txt, btn);
-    document.body.insertBefore(bar, document.body.firstChild);
+    document.body.appendChild(bar);
     setTimeout(() => { if (bar.isConnected) bar.remove(); }, 8000);
   }
 
@@ -988,7 +988,7 @@
     if (!bar) {
       bar = doc.createElement('div');
       bar.id = 'gw-batch-bar';
-      doc.body.insertBefore(bar, doc.body.firstChild);
+      doc.body.appendChild(bar);
     }
     bar.className = 'gw-batch-bar' + (state.paused ? ' paused' : '');
     const doneN = (state.done || []).length;
