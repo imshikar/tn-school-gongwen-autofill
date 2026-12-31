@@ -170,7 +170,20 @@
   function field(label, input, small) {
     return el('label', { class: 'f' }, [label, small ? el('small', { text: small }) : null, input]);
   }
-  function touch() { dirty = true; setMsg('有修改還沒儲存。', ''); refreshSide(); }
+  function setSaveBtnMode(goOdis) {
+    const sb = $('#save');
+    if (!sb) return;
+    if (goOdis) {
+      sb.dataset.goOdis = '1';
+      sb.classList.add('go-odis');
+      sb.textContent = '🚀 前往臺南市公文系統開工';
+    } else {
+      delete sb.dataset.goOdis;
+      sb.classList.remove('go-odis');
+      sb.textContent = '💾 儲存並套用';
+    }
+  }
+  function touch() { dirty = true; setSaveBtnMode(false); setMsg('有修改還沒儲存。', ''); refreshSide(); }
 
   function renderClasses() {
     const box = $('#cls-list');
@@ -199,10 +212,9 @@
     cfg.templates.forEach((t, i) => {
       const n = cfg.templates.length;
       const move = (d) => { const j = i + d;[cfg.templates[i], cfg.templates[j]] = [cfg.templates[j], cfg.templates[i]]; renderTemplates(); touch(); box.children[j].querySelector('input').focus(); };
-      const label = el('input', { type: 'text', value: t.label, placeholder: '例如：網路公告周知', oninput: (e) => { t.label = e.target.value; e.target.classList.remove('bad'); touch(); } });
-      const text = el('textarea', { placeholder: '例如：網路公告周知，請各班導師協助宣導', oninput: (e) => { t.text = e.target.value; e.target.classList.remove('bad'); touch(); } });
+      const label = el('input', { type: 'text', value: t.label, placeholder: '按鈕名稱（例如：網路公告周知）', 'aria-label': `範本 ${i + 1} 按鈕名稱`, oninput: (e) => { t.label = e.target.value; e.target.classList.remove('bad'); touch(); } });
+      const text = el('textarea', { placeholder: '填入「擬辦」的內容，可分多行（例如：陳閱後，文存參）', 'aria-label': `範本 ${i + 1} 填入內容`, oninput: (e) => { t.text = e.target.value; e.target.classList.remove('bad'); touch(); } });
       text.value = t.text || '';
-      const level = el('select', { onchange: (e) => { t.level = e.target.value; touch(); } }, LEVELS.map((v) => el('option', { value: v, text: v, selected: v === (t.level || '第二層決行') })));
       if (!Array.isArray(t.coUnits)) t.coUnits = normCoUnits(t);
       const on = t.coUnits.length > 0;
       const syncFirstCo = () => {
@@ -249,11 +261,6 @@
           co.classList.toggle('off', !v);
           if (v) {
             if (!t.coUnits.length) t.coUnits.push({ unit: '', parent: '' });
-            // 有會辦時預設自動切換成「第一層決行」，避免老師忘記改層級（之後仍可手動調整）
-            if (t.level !== '第一層決行') {
-              t.level = '第一層決行';
-              level.value = '第一層決行';
-            }
             renderCoRows();
             const firstInput = coRows.querySelector('input');
             if (firstInput) firstInput.focus();
@@ -269,7 +276,6 @@
         type: 'button', class: 'btn sm', text: '＋ 新增會辦對象',
         onclick: () => {
           t.coUnits.push({ unit: '', parent: '' });
-          if (t.level !== '第一層決行') { t.level = '第一層決行'; level.value = '第一層決行'; }
           renderCoRows();
           touch();
           const rows = coRows.querySelectorAll('.co-row');
@@ -278,9 +284,6 @@
       });
       renderCoRows();
       co.append(
-        el('div', { class: 'co-head' }, [
-          el('label', { class: 'chk' }, [chk, '要會辦', el('small', { text: '（勾選會自動切為「第一層決行」，可加多個會辦單位）' })]),
-        ]),
         coRows,
         el('div', { class: 'row-act co-act' }, [addCo]),
       );
@@ -309,20 +312,25 @@
       };
       box.append(el('div', { class: 'tpl' }, [
         el('div', { class: 'tpl-h' }, [
-          el('b', { text: `範本 ${i + 1}` }),
-          el('div', { class: 'row-act' }, [
-            el('button', { type: 'button', class: 'btn sm', text: '📋 複製', onclick: dupTpl }),
-            el('button', { type: 'button', class: 'btn sm', text: '↑ 上移', disabled: i === 0, onclick: () => move(-1) }),
-            el('button', { type: 'button', class: 'btn sm', text: '↓ 下移', disabled: i === n - 1, onclick: () => move(1) }),
+          el('div', { class: 'tpl-title-row' }, [
+            el('span', { class: 'tpl-num', text: `#${i + 1}` }),
+            label,
+          ]),
+          el('div', { class: 'row-act', style: 'flex-wrap:nowrap;gap:4px;' }, [
+            el('button', { type: 'button', class: 'btn sm', text: '複製', onclick: dupTpl }),
+            el('button', { type: 'button', class: 'btn sm', text: '↑', title: '上移', disabled: i === 0, onclick: () => move(-1) }),
+            el('button', { type: 'button', class: 'btn sm', text: '↓', title: '下移', disabled: i === n - 1, onclick: () => move(1) }),
             el('button', { type: 'button', class: 'btn sm danger', text: '刪除', onclick: () => { cfg.templates.splice(i, 1); renderTemplates(); touch(); } }),
           ]),
         ]),
-        el('div', { class: 'grid-lv' }, [field('按鈕名稱', label), field('決行層級', level)]),
-        field('填入內容', text, '寫進便簽「擬辦」的字，可以分行'),
-        el('div', { class: 'var-chips' }, [
-          el('span', { text: '點一下插入自動帶入：' }),
-          el('button', { type: 'button', class: 'var-chip', text: '＋{活動}', onclick: () => insertVar('{活動}') }),
-          el('button', { type: 'button', class: 'var-chip', text: '＋{時間}', onclick: () => insertVar('{時間}') }),
+        text,
+        el('div', { class: 'tpl-meta-row' }, [
+          el('div', { class: 'var-chips' }, [
+            el('span', { text: '變數：' }),
+            el('button', { type: 'button', class: 'var-chip', text: '＋{活動}', onclick: () => insertVar('{活動}') }),
+            el('button', { type: 'button', class: 'var-chip', text: '＋{時間}', onclick: () => insertVar('{時間}') }),
+          ]),
+          el('label', { class: 'chk-inline' }, [chk, '要會辦']),
         ]),
         co,
       ]));
@@ -345,6 +353,7 @@
       me: !!cfg.title.trim(),
       cls: cfg.classes.some((c) => /^\d{1,6}$/.test(c.cls)),
       tpl: cfg.templates.some((t) => t.label.trim() && String(t.text || '').trim()),
+      cs: (cfg.countersignTemplates || []).some((c) => String(c.label || '').trim() && String(c.text || '').trim()),
       url: hasValidUrl,
     };
     document.querySelectorAll('#check li').forEach((li) => li.classList.toggle('ok', ok[li.dataset.k]));
@@ -360,14 +369,6 @@
         coWarnBox.hidden = true;
       }
     }
-    // 預覽：跟公文系統上的簽辦選單長得一樣
-    const p = $('#preview');
-    p.textContent = '';
-    p.append(el('div', { class: 'gw-sm-h', text: '✍ 1159900000 簽辦（自動填便簽）' }));
-    p.append(el('label', { class: 'gw-sm-auto' }, [el('input', { type: 'checkbox', checked: true, tabindex: '-1' }), ' 填好後自動傳送（陳核／會辦）']));
-    const cl = cfg.classes.filter((c) => c.cls);
-    p.append(el('div', { class: 'gw-sm-cls' }, cl.length ? cl.map((c, i) => el('label', {}, [el('input', { type: 'radio', name: 'pv', checked: i === 0, tabindex: '-1' }), ` ${c.cls} ${c.name}`])) : [el('span', { text: '（還沒有檔號）' })]));
-    cfg.templates.filter((t) => t.label.trim()).forEach((t) => p.append(el('div', { class: 'gw-sm-tpl' }, [t.label, el('small', { text: (t.level || '第二層決行') + coSummary(t) })])));
   }
 
   function renderEmailGroups() {
@@ -395,11 +396,25 @@
     if (!box) return;
     box.textContent = '';
     if (!Array.isArray(cfg.countersignTemplates)) cfg.countersignTemplates = rawCountersign(null);
+    const n = cfg.countersignTemplates.length;
     cfg.countersignTemplates.forEach((c, i) => {
-      const lblIn = el('input', { type: 'text', value: c.label || '', placeholder: '按鈕名稱（如：無意見）', 'aria-label': `第 ${i + 1} 個會辦按鈕名稱`, oninput: (e) => { c.label = e.target.value; touch(); } });
-      const txtIn = el('input', { type: 'text', value: c.text || '', placeholder: '填入會辦意見的文字（如：本處室無意見。）', 'aria-label': `第 ${i + 1} 個會辦意見內容`, oninput: (e) => { c.text = e.target.value; touch(); } });
-      const del = el('button', { type: 'button', class: 'btn sm danger', text: '刪除', onclick: () => { cfg.countersignTemplates.splice(i, 1); renderCountersignTemplates(); touch(); } });
-      box.append(el('div', { class: 'emgrp-row' }, [lblIn, txtIn, del]));
+      const move = (d) => {
+        const j = i + d;
+        [cfg.countersignTemplates[i], cfg.countersignTemplates[j]] = [cfg.countersignTemplates[j], cfg.countersignTemplates[i]];
+        renderCountersignTemplates();
+        touch();
+        const inp = box.children[j] && box.children[j].querySelector('input');
+        if (inp) inp.focus();
+      };
+      const num = el('span', { class: 'tpl-num', text: `#${i + 1}` });
+      const lblIn = el('input', { type: 'text', value: c.label || '', placeholder: '例如：無意見', 'aria-label': `第 ${i + 1} 個會辦按鈕名稱`, oninput: (e) => { c.label = e.target.value; touch(); } });
+      const txtIn = el('input', { type: 'text', value: c.text || '', placeholder: '例如：本處室無意見。', 'aria-label': `第 ${i + 1} 個會辦意見內容`, oninput: (e) => { c.text = e.target.value; touch(); } });
+      const act = el('div', { class: 'row-act', style: 'flex-wrap:nowrap;gap:4px;' }, [
+        el('button', { type: 'button', class: 'btn sm', text: '↑', title: '上移', disabled: i === 0, onclick: () => move(-1) }),
+        el('button', { type: 'button', class: 'btn sm', text: '↓', title: '下移', disabled: i === n - 1, onclick: () => move(1) }),
+        el('button', { type: 'button', class: 'btn sm danger', text: '刪除', onclick: () => { cfg.countersignTemplates.splice(i, 1); renderCountersignTemplates(); touch(); } }),
+      ]);
+      box.append(el('div', { class: 'cs-row' }, [num, lblIn, txtIn, act]));
     });
   }
   function currentMonthKey() {
@@ -457,9 +472,8 @@
   }
   function setBadge(saved) {
     const b = $('#state-badge');
-    // 資訊組長版沒存過也能用（edition.js 有預設），不顯示新手說明
     const usingDefault = !saved && !!DEF.configured;
-    b.textContent = saved ? '✓ 已設定' : usingDefault ? '✓ 使用預設設定' : '尚未設定';
+    if (b) b.textContent = saved ? '✓ 已設定' : usingDefault ? '✓ 使用預設設定' : '尚未設定';
     $('#welcome').hidden = !!saved || usingDefault;
   }
 
@@ -644,8 +658,8 @@
       await store.set(v);
       dirty = false;
       setBadge(true);
-      if ($('#go-odis-after-save')) $('#go-odis-after-save').hidden = false;
-      const done = `✓ 已儲存並套用：${v.templates.length} 個範本、${v.classes.length} 個檔號。公文系統下次按「✍ 簽辦」就是新的設定。`;
+      setSaveBtnMode(true);
+      const done = '✓ 已儲存並套用';
       if (!fixing) setMsg(done, 'ok');
       else if (stillWrong(v)) {
         setMsg(`⚠ 已儲存，但紅框那一格還沒改到`, 'err');
@@ -1058,12 +1072,10 @@
       if (ph) applyFix({ field: 'unit', tpl: ph.tpl, unit: ph.unit, msg: `請將示範字「${ph.unit}」改成貴校實際會辦對象姓名，或取消勾選「要會辦」` });
     });
   }
-  if ($('#go-odis-after-save')) {
-    $('#go-odis-after-save').addEventListener('click', () => {
-      const url = 'https://odis.tycg.gov.tw/';
-      if (hasChrome && chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url });
-      else window.open(url, '_blank', 'noopener');
-    });
+  function openTainanOdm() {
+    const url = 'https://odm.tn.edu.tw/SPEED30/';
+    if (hasChrome && chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url });
+    else window.open(url, '_blank', 'noopener');
   }
   if ($('#apply-chief') && ED.chiefPreset) {
     $('#apply-chief').hidden = false;
@@ -1137,14 +1149,7 @@
     });
   }
   if ($('#open-odis')) {
-    $('#open-odis').addEventListener('click', () => {
-      const url = 'https://odis.tycg.gov.tw/';
-      if (hasChrome && chrome.tabs && chrome.tabs.create) {
-        chrome.tabs.create({ url });
-      } else {
-        window.open(url, '_blank', 'noopener');
-      }
-    });
+    $('#open-odis').addEventListener('click', openTainanOdm);
   }
   if ($('#add-emgrp')) {
     $('#add-emgrp').addEventListener('click', () => {
@@ -1164,7 +1169,7 @@
       cfg.countersignTemplates.push({ label: '', text: '' });
       renderCountersignTemplates();
       touch();
-      const rows = document.querySelectorAll('#cs-list .emgrp-row input');
+      const rows = document.querySelectorAll('#cs-list .cs-row input');
       if (rows.length >= 2) rows[rows.length - 2].focus();
     });
   }
@@ -1304,8 +1309,11 @@
     });
   }
   $('#import-file').addEventListener('change', (e) => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; });
-  $('#save').addEventListener('click', save);
-  $('#reload').addEventListener('click', () => { load(); setMsg('已還原成上次儲存的設定。', ''); });
+  $('#save').addEventListener('click', () => {
+    if ($('#save').dataset.goOdis === '1') openTainanOdm();
+    else save();
+  });
+  $('#reload').addEventListener('click', () => { load(); setSaveBtnMode(false); setMsg('已還原成上次儲存的設定。', ''); });
   window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }
@@ -1349,22 +1357,51 @@
   }
   if (ED.label) $('#ed-label').textContent = `（${ED.label}）`;
   try { if (hasChrome) $('#ver').textContent = (ED.label || '公文自動填入') + ' v' + chrome.runtime.getManifest().version; } catch (e) { /* ignore */ }
-  // 預設一律淺色模式（default-light-theme-first），使用者手動切換才進深色
-  const DEFAULT_THEME = 'light';
-  function applyTheme(t) {
-    const mode = t === 'dark' ? 'dark' : DEFAULT_THEME;
-    document.documentElement.dataset.theme = mode;
-    const btn = $('#theme-toggle');
-    if (btn) btn.textContent = mode === 'dark' ? '☀️ 淺色' : '🌙 深色';
-  }
-  applyTheme((() => { try { return localStorage.getItem('gwTheme') || DEFAULT_THEME; } catch (e) { return DEFAULT_THEME; } })());
-  if ($('#theme-toggle')) {
-    $('#theme-toggle').addEventListener('click', () => {
-      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-      try { localStorage.setItem('gwTheme', next); } catch (e) { /* ignore */ }
-      applyTheme(next);
+  // ---------- 左側區塊手風琴收納（預設僅展開第一個，點 subnav 自動切換展開） ----------
+  function openAccordionSection(targetId, doScroll) {
+    const cards = [...document.querySelectorAll('section.card[data-acc]')];
+    if (!cards.length) return;
+    let targetEl = null;
+    for (const c of cards) {
+      const match = c.id === targetId;
+      c.classList.toggle('is-collapsed', !match);
+      if (match) targetEl = c;
+    }
+    document.querySelectorAll('nav.subnav a[href^="#"]').forEach((a) => {
+      a.classList.toggle('is-active', a.getAttribute('href') === '#' + targetId);
     });
+    if (doScroll && targetEl) {
+      targetEl.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }
   }
+  document.querySelectorAll('nav.subnav a[href^="#"]').forEach((a) => {
+    a.addEventListener('click', (ev) => {
+      const id = (a.getAttribute('href') || '').slice(1);
+      if (!id) return;
+      ev.preventDefault();
+      openAccordionSection(id, true);
+    });
+  });
+  document.querySelectorAll('section.card[data-acc] > h2').forEach((h2) => {
+    h2.addEventListener('click', () => {
+      const card = h2.closest('section.card[data-acc]');
+      if (!card) return;
+      if (card.classList.contains('is-collapsed')) {
+        openAccordionSection(card.id, false);
+      } else {
+        card.classList.add('is-collapsed');
+        document.querySelectorAll('nav.subnav a[href^="#"]').forEach((a) => {
+          if (a.getAttribute('href') === '#' + card.id) a.classList.remove('is-active');
+        });
+      }
+    });
+  });
+  if (location.hash && document.getElementById(location.hash.slice(1))) {
+    openAccordionSection(location.hash.slice(1), false);
+  } else {
+    openAccordionSection('sec-me', false);
+  }
+
   initUpdateBanner();
   loadStats();
   load();
