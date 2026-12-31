@@ -429,8 +429,8 @@
       '<button class="tpl gw-setup" type="button"><small>⚙ 修改我的範本與檔號</small></button>';
   }
   renderLists();
-  (globalThis.GW_CONFIG_READY || Promise.resolve()).then(() => { renderLists(); renderTainanToolbar(); });
-  globalThis.addEventListener('gw-config-changed', () => { renderLists(); renderTainanToolbar(); });
+  (globalThis.GW_CONFIG_READY || Promise.resolve()).then(() => { renderLists(); });
+  globalThis.addEventListener('gw-config-changed', () => { renderLists(); });
   fab.addEventListener('click', () => setPanelOpen(!panel.classList.contains('open')));
   $('.panel-x').addEventListener('click', () => setPanelOpen(false));
   $('.guide-sign .guide-x').addEventListener('click', () => hideGuide(true));
@@ -772,10 +772,16 @@
     clickAllowed = false;
     try { chrome.storage.local.remove('pendingSendOnly'); } catch (e) { /* ignore */ }
     const isTnOk = ev.data.ok && isTainanEic() && !ev.data.steps.includes('傳送');
+    const isTnCoFlow = isTnOk && ev.data.steps.includes('設定流程');
+    if (isTnCoFlow) {
+      try { chrome.storage.local.set({ pendingTnPromptNext: { docNo: jobDocNo || '', ts: Date.now() } }); } catch (e) { /* ignore */ }
+    }
     const msg = ev.data.ok
-      ? isTnOk
-        ? `✓ 已填好${ev.data.steps.includes('檔號') ? '分類號與' : ''}擬辦內容，請確認後決定是否傳送下一關。`
-        : ev.data.steps.includes('傳送')
+      ? isTnCoFlow
+        ? '✓ 已寫入擬辦並加入預排流程，請於視窗按「存檔」（重整後會繼續提醒您傳送下一關）。'
+        : isTnOk
+          ? `✓ 已填好${ev.data.steps.includes('檔號') ? '分類號與' : ''}擬辦內容，請確認後決定是否傳送下一關。`
+          : ev.data.steps.includes('傳送')
           ? `✓ 已填好便簽並送出（${ev.data.msg}）。`
           : (ev.data.steps.includes('會辦單位')
             ? '✓ 已填好便簽：檔號、決行層級、內容、會辦單位（設定會辦時公文系統已自動存成草稿，尚未傳送）。請檢查內容，有改再按「儲存」，最後自己按「傳送」。'
@@ -786,14 +792,20 @@
     if (fix) openFix({ ...fix, tpl: jobLabel });
     const help = ev.data.ok ? '' : buildHelpHint(ev.data.msg, ev.data.steps);
     const actions = ev.data.ok
-      ? (isTnOk ? [
+      ? (isTnOk && !isTnCoFlow ? [
         {
           label: '🚀 傳送下一關', pri: true, onClick: () => {
+            try { chrome.storage.local.remove('pendingTnPromptNext'); } catch (e) { /* ignore */ }
             say('正在觸發傳送下一關…', false, 0);
             window.postMessage({ type: 'GW_TN_SEND_NEXT' }, '*');
           }
         },
-        { label: '稍後自己送', onClick: () => toast.classList.remove('show') },
+        {
+          label: '稍後自己送', onClick: () => {
+            try { chrome.storage.local.remove('pendingTnPromptNext'); } catch (e) { /* ignore */ }
+            toast.classList.remove('show');
+          }
+        },
       ] : null)
       : [
         { label: '⚙ 修改我的檔號／範本', onClick: () => openFix(fix ? { ...fix, tpl: jobLabel } : { field: 'cls', msg: '請核對貴校已立案的分類號與案次號' }) },
@@ -822,6 +834,11 @@
 
   window.addEventListener('message', (ev) => {
     if (ev.source !== window || !ev.data) return;
+    if (ev.data.type === 'GW_TN_FLOW_CANCELLED') {
+      try { chrome.storage.local.remove('pendingTnPromptNext'); } catch (e) { /* ignore */ }
+      say('已取消預排流程。', false, 3500);
+      return;
+    }
     if (ev.data.type === 'GW_TN_SEND_NEXT_STEP') {
       say(`⏳ ${ev.data.msg || '請確認後按「確定」，小幫手等待中…'}`, false, 0);
       return;
@@ -866,7 +883,25 @@
     if (checking || running) return;
     checking = true;
     try {
-      const { pendingSign: job, pendingSendOnly: so } = await chrome.storage.local.get(['pendingSign', 'pendingSendOnly']);
+      const { pendingSign: job, pendingSendOnly: so, pendingTnPromptNext: pt } = await chrome.storage.local.get(['pendingSign', 'pendingSendOnly', 'pendingTnPromptNext']);
+      if (!job && !so && pt && isTainanEic()) {
+        if (Date.now() - pt.ts > 3 * 60 * 1000) { await chrome.storage.local.remove('pendingTnPromptNext'); return; }
+        const curNo = pageDocNo();
+        if (pt.docNo && curNo && curNo !== pt.docNo) return;
+        const flowOpen = [...document.querySelectorAll('div[data-role="window"][id^="PreArrangeFlow"]')].some((w) => w.getClientRects().length);
+        if (flowOpen) return;
+        await chrome.storage.local.remove('pendingTnPromptNext');
+        say('✓ 預排流程已存檔，請確認後決定是否傳送下一關。', false, 0, [
+          {
+            label: '🚀 傳送下一關', pri: true, onClick: () => {
+              say('正在觸發傳送下一關…', false, 0);
+              window.postMessage({ type: 'GW_TN_SEND_NEXT' }, '*');
+            }
+          },
+          { label: '稍後自己送', onClick: () => toast.classList.remove('show') },
+        ]);
+        return;
+      }
       if (!job && so) {
         if (Date.now() - so.ts > 2 * 60 * 1000) { await chrome.storage.local.remove('pendingSendOnly'); return; }
         if (pageDocNo() !== so.docNo) return;
@@ -979,7 +1014,7 @@
           const tbMsg = d.getElementById('gw-tn-tb-msg');
           if (tbMsg) { tbMsg.textContent = '填入中…'; tbMsg.style.color = '#14532d'; }
           const defCls = (globalThis.GW_FILE_CLASSES && globalThis.GW_FILE_CLASSES[0]) || { cls: '', caseNo: '01' };
-          run({ docNo: pageDocNo(), label: t.label, text: t.text, level: t.level, fileClass: defCls.cls || '', caseNo: defCls.caseNo || '01', autoSend: false, clearShuoMing: tnClearShuoMing });
+          run({ docNo: pageDocNo(), label: t.label, text: t.text, level: t.level, coUnit: t.coUnit || '', coUnitParent: t.coUnitParent || '', coUnits: t.coUnits || [], fileClass: defCls.cls || '', caseNo: defCls.caseNo || '01', autoSend: false, clearShuoMing: tnClearShuoMing });
         });
         box.appendChild(b);
       });
@@ -1127,7 +1162,7 @@
                   closeMenu();
                   setHdnStatus('進入簡易簽辦並填入中…');
                   const defCls = (globalThis.GW_FILE_CLASSES && globalThis.GW_FILE_CLASSES[0]) || { cls: '', caseNo: '01' };
-                  run({ docNo: pageDocNo(), label: t.label, text: t.text, level: t.level, fileClass: defCls.cls || '', caseNo: defCls.caseNo || '01', autoSend: false, clearShuoMing: tnClearShuoMing });
+                  run({ docNo: pageDocNo(), label: t.label, text: t.text, level: t.level, coUnit: t.coUnit || '', coUnitParent: t.coUnitParent || '', coUnits: t.coUnits || [], fileClass: defCls.cls || '', caseNo: defCls.caseNo || '01', autoSend: false, clearShuoMing: tnClearShuoMing });
                 });
                 subMenu.appendChild(item);
               });
@@ -1390,74 +1425,8 @@
       return;
     }
     mountTainanCreateHdnBtn();
-    for (const d of collectFrameDocs(window)) {
-      if (isNewDocTemplateContext(d) || tnDocDecided || isTainanCountersignDoc()) {
-        const old = d.getElementById('gw-tn-toolbar');
-        if (old) old.remove();
-        continue;
-      }
-      const td = d.querySelector('td[name="本文"]');
-      if (!td) continue;
-      const paraIframe = td.querySelector('iframe[src*="paraedit"]');
-      if (!paraIframe) continue;
-      if (!d.getElementById('gw-tn-tb-style')) {
-        const st = d.createElement('style');
-        st.id = 'gw-tn-tb-style';
-        st.textContent = `
-          #gw-tn-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; margin: 4px 0 6px;
-            background: #eef7f0; border: 1px solid #86efac; border-radius: 6px; font: 12.5px/1.4 "Microsoft JhengHei", sans-serif; color: #14532d; box-sizing: border-box; width: 100%; }
-          #gw-tn-toolbar .gw-tb-title { font-weight: 700; white-space: nowrap; }
-          #gw-tn-toolbar-btns { display: inline-flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-          #gw-tn-toolbar .gw-tb-btn { border: 1px solid #2f6f3e; background: #fff; color: #14532d; border-radius: 4px; padding: 2px 9px;
-            font: 600 12.5px/1.4 "Microsoft JhengHei", sans-serif; cursor: pointer; white-space: nowrap; }
-          #gw-tn-toolbar .gw-tb-btn:hover { background: #dcfce7; }
-          #gw-tn-toolbar .gw-tb-btn.rec { border-color: #eab308; background: #fefce8; color: #854d0e; }
-          #gw-tn-toolbar .gw-tb-chk { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: #14532d; cursor: pointer; user-select: none; }
-          #gw-tn-toolbar .gw-tb-setup { border: 1px solid #94a3b8; background: #f8fafc; color: #334155; border-radius: 4px; padding: 2px 8px;
-            font: 12px/1.4 "Microsoft JhengHei", sans-serif; cursor: pointer; }
-          #gw-tn-toolbar .gw-tb-setup:hover { background: #e2e8f0; }
-          #gw-tn-toolbar .gw-tb-msg { font-size: 12px; font-weight: 600; margin-left: auto; }
-        `;
-        (d.head || d.documentElement).appendChild(st);
-      }
-      if (!d.getElementById('gw-tn-toolbar')) {
-        const bar = d.createElement('div');
-        bar.id = 'gw-tn-toolbar';
-        const title = d.createElement('span');
-        title.className = 'gw-tb-title';
-        title.textContent = '✍ 擬辦小幫手：';
-        const btns = d.createElement('span');
-        btns.id = 'gw-tn-toolbar-btns';
-        const chkWrap = d.createElement('label');
-        chkWrap.className = 'gw-tb-chk';
-        const chk = d.createElement('input');
-        chk.type = 'checkbox';
-        chk.id = 'gw-tn-clear-sm';
-        chk.checked = tnClearShuoMing;
-        chk.addEventListener('change', () => {
-          tnClearShuoMing = chk.checked;
-          try { chrome.storage.local.set({ tnClearShuoMing }); } catch (e) { /* ignore */ }
-        });
-        chkWrap.append(chk, d.createTextNode('清除說明段'));
-        const setup = d.createElement('button');
-        setup.type = 'button';
-        setup.className = 'gw-tb-setup';
-        setup.textContent = '⚙ 設定範本';
-        setup.addEventListener('click', () => {
-          try { chrome.runtime.sendMessage({ type: 'GW_OPEN_OPTIONS' }); } catch (e) { /* ignore */ }
-        });
-        const tbMsg = d.createElement('span');
-        tbMsg.id = 'gw-tn-tb-msg';
-        tbMsg.className = 'gw-tb-msg';
-        bar.append(title, btns, chkWrap, setup, tbMsg);
-        const targetWrap = paraIframe.closest('span') || paraIframe.parentElement;
-        if (targetWrap && targetWrap.parentElement === td) td.insertBefore(bar, targetWrap);
-        else td.insertBefore(bar, td.firstChild);
-        renderTainanToolbar();
-      }
-      const floatWrap = $('.wrap');
-      if (floatWrap) floatWrap.hidden = true;
-    }
+    const floatWrap = $('.wrap');
+    if (floatWrap) floatWrap.hidden = true;
   }
   setInterval(mountTainanInlineToolbar, 800);
 

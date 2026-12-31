@@ -387,6 +387,188 @@
   window.__gwFillWith = fillWith; // 給測試用
   window.__gwSetCoUnits = (items) => setCoUnits(items); // 給測試用
 
+  // 臺南 SPEED30：點擊「設定流程」→ 在「單位內流程」新增同處室人員（fa-plus）或增加單位內人員 → 存檔
+  async function setTainanCoFlow(items) {
+    const targets = (items || [])
+      .map((x) => ({ unit: String(x && x.unit || '').trim(), parent: String(x && x.parent || '').trim() }))
+      .filter((x) => x.unit);
+    if (!targets.length) return { saved: true, needPick: false };
+    for (const { unit } of targets) {
+      if (/^(曾主任|人事主任（請改姓名）)$/.test(unit)) {
+        throw needFix(`「${unit}」是示範名稱，請先到「⚙ 我的設定」改成貴校實際會辦對象姓名`, 'unit', unit);
+      }
+    }
+
+    const flowBtn = await waitFor(() => {
+      for (const d of collectDocs(window)) {
+        const b = [...d.querySelectorAll('input[type="button"], button, a')].find((el) =>
+          visible(el) && /^(設定流程)$/.test((el.value || el.textContent || '').trim())
+        );
+        if (b) return b;
+      }
+      return null;
+    }, 5000, 150);
+    if (!flowBtn) throw new Error('找不到「設定流程」按鈕');
+    flowBtn.click();
+
+    const searchFlowDocs = () => {
+      const docs = collectDocs(window);
+      try {
+        if (window.opener && !window.opener.closed) {
+          docs.push(...collectDocs(window.opener));
+        }
+      } catch (e) { /* ignore */ }
+      return docs;
+    };
+
+    const found = await waitFor(() => {
+      for (const d of searchFlowDocs()) {
+        const win = d.querySelector('div[data-role="window"][id^="PreArrangeFlow"]');
+        const unitPanel = win && win.querySelector('[data-speed-id="FlowInUnit"]');
+        if (win && unitPanel && visible(win)) return { d, win, unitPanel };
+      }
+      return null;
+    }, 12000, 150);
+    if (!found) throw new Error('「設定流程」視窗沒有開出來');
+    const { d: fd, win: fwin, unitPanel } = found;
+    const $ = fd.defaultView && (fd.defaultView.jQuery || fd.defaultView.$);
+    if (!$) throw new Error('找不到設定流程視窗的 jQuery 環境');
+
+    if (!visible(unitPanel)) {
+      const unitTab = [...fwin.querySelectorAll('.sub-tab_list a.tab-btn')].find((a) => /單位內流程/.test(a.textContent || ''));
+      if (unitTab) unitTab.click();
+      const ready = await waitFor(() => visible(unitPanel), 5000, 100);
+      if (!ready) throw new Error('「單位內流程」頁籤沒有切換成功');
+    }
+    await sleep(250);
+
+    const kendoWidget = (input) => {
+      if (!input) return null;
+      const $el = $(input);
+      return $el.data('kendoSpeedDropDownList') || $el.data('kendoDropDownList') || null;
+    };
+    const arrOf = (ds) => {
+      if (!ds || typeof ds.data !== 'function') return [];
+      const raw = ds.data();
+      return raw && typeof raw.toJSON === 'function' ? raw.toJSON() : [...raw];
+    };
+    const rowDeptName = (row) => {
+      const w = kendoWidget(row.querySelector('input.dropdown-unit'));
+      if (w && typeof w.text === 'function') {
+        const t = String(w.text() || '').trim();
+        if (t) return t;
+      }
+      const kInp = row.querySelector('.dropdown-unit .k-input');
+      return kInp ? kInp.textContent.replace(/\s+/g, ' ').trim() : '';
+    };
+
+    let needPick = false;
+    const listBox = unitPanel.querySelector('.process-list');
+    const addBottomBtn = unitPanel.querySelector('.process-bar-btn-bottom');
+    if (!listBox || !addBottomBtn) throw new Error('找不到「增加單位內人員」按鈕');
+
+    const pickMemberInSub = async (subEl, unit, parent) => {
+      const memInput = subEl.querySelector('input.dropdown-member');
+      const mWidget = await waitFor(() => {
+        const w = kendoWidget(memInput);
+        return w && arrOf(w.dataSource).length ? w : null;
+      }, 8000, 120);
+      if (!mWidget) { needPick = true; return; }
+      const members = arrOf(mWidget.dataSource);
+      if (parent) {
+        const memItem = members.find((x) => String(x.UserName || '').trim() === unit)
+          || members.find((x) => String(x.UserName || '').trim().includes(unit));
+        if (!memItem) throw needFix(`在「${parent}」找不到人員「${unit}」`, 'unit', unit);
+        mWidget.value(memItem.UserId || memItem.UserUniqueId);
+        mWidget.trigger('change');
+      } else if (members.length === 1) {
+        mWidget.value(members[0].UserId || members[0].UserUniqueId);
+        mWidget.trigger('change');
+      } else {
+        needPick = true;
+      }
+    };
+
+    const existingMembersOf = (row) => [...row.querySelectorAll('.sub-item')].map((s) => {
+      const mw = kendoWidget(s.querySelector('input.dropdown-member'));
+      const t = mw && typeof mw.text === 'function' ? String(mw.text() || '').trim() : '';
+      if (t) return t;
+      const ki = s.querySelector('.dropdown-member .k-input');
+      return ki ? ki.textContent.replace(/\s+/g, ' ').trim() : '';
+    }).filter((t) => t && !/^請選擇/.test(t));
+
+    for (const { unit, parent } of targets) {
+      const deptName = parent || unit;
+      const existingRow = [...listBox.querySelectorAll('.main-item')].find((r) => {
+        const dn = rowDeptName(r);
+        return dn && (dn === deptName || dn.includes(deptName));
+      });
+
+      if (existingRow) {
+        const curMembers = existingMembersOf(existingRow);
+        if (parent && curMembers.some((m) => m === unit || m.includes(unit))) {
+          continue;
+        }
+        const addMemberBtn = existingRow.querySelector('.action-list a.btn-add');
+        if (!addMemberBtn) throw new Error(`找不到「${deptName}」列的新增人員（＋）按鈕`);
+        const beforeSubs = existingRow.querySelectorAll('.sub-item').length;
+        addMemberBtn.click();
+        const newSub = await waitFor(() => {
+          const subs = existingRow.querySelectorAll('.sub-item');
+          return subs.length > beforeSubs ? subs[subs.length - 1] : null;
+        }, 6000, 100);
+        if (!newSub) throw new Error(`在「${deptName}」新增人員列失敗`);
+        await pickMemberInSub(newSub, unit, parent);
+      } else {
+        const beforeCnt = listBox.querySelectorAll('.main-item').length;
+        addBottomBtn.click();
+        const row = await waitFor(() => {
+          const rows = listBox.querySelectorAll('.main-item');
+          return rows.length > beforeCnt ? rows[rows.length - 1] : null;
+        }, 6000, 100);
+        if (!row) throw new Error('點擊「增加單位內人員」後沒有新增列');
+
+        const unitInput = row.querySelector('input.dropdown-unit');
+        const uWidget = await waitFor(() => {
+          const w = kendoWidget(unitInput);
+          return w && arrOf(w.dataSource).length ? w : null;
+        }, 8000, 120);
+        if (!uWidget) throw new Error('承辦單位下拉選單載入逾時');
+
+        const depts = arrOf(uWidget.dataSource);
+        const deptItem = depts.find((x) => String(x.DepartmentName || '').trim() === deptName)
+          || depts.find((x) => String(x.DepartmentName || '').trim().includes(deptName));
+        if (!deptItem) throw needFix(`設定流程裡找不到單位「${deptName}」`, parent ? 'parent' : 'unit', unit);
+
+        uWidget.value(deptItem.DepartmentId);
+        uWidget.trigger('change');
+
+        const newSub = await waitFor(() => row.querySelector('.sub-item'), 6000, 100);
+        if (newSub) await pickMemberInSub(newSub, unit, parent);
+        else needPick = true;
+      }
+      await sleep(150);
+    }
+
+    const saveBtn = fwin.querySelector('a[data-speed-id="SaveFlow"]');
+    if (saveBtn && visible(saveBtn)) {
+      highlightButtonWithTip(fd, saveBtn, '請確認流程後按存檔');
+    }
+    const cancelTargets = [
+      fwin.querySelector('#close-kendo-modal'),
+      fwin.closest('.k-window') && fwin.closest('.k-window').querySelector('.k-window-actions'),
+    ].filter(Boolean);
+    const onCancelFlow = () => {
+      if (saveBtn) saveBtn.classList.remove('gw-flow-send-highlight');
+      fd.querySelectorAll('.gw-flow-tip').forEach((el) => el.remove());
+      window.postMessage({ type: 'GW_TN_FLOW_CANCELLED' }, '*');
+    };
+    for (const ct of cancelTargets) {
+      ct.addEventListener('click', onCancelFlow, { once: true });
+    }
+    return { saved: false, needPick };
+  }
+
   // 5. 會辦單位：開一次「會辦單位設定」→ 依序加入全部會辦對象（支援 2 個以上）→ 平行會辦 → 確定
   //    注意：公文系統開這個視窗時會自動把便簽存成草稿（不會傳送）
   function coUnitFrame() {
@@ -809,35 +991,38 @@
   }
   async function fillTainanParaedit(paraWin, text, opts = {}) {
     const te = paraWin.TreeEditor;
-    let bodyText = String(text || '');
-    if (opts.clearShuoMing) {
-      // 清除全部內容到只剩第一行，並補上「擬辦：」
-      let gEdit = null;
-      for (const d of collectDocs(paraWin)) {
-        if (d.defaultView && d.defaultView.g_edit && typeof d.defaultView.g_edit.docNew === 'function') {
-          gEdit = d.defaultView.g_edit;
-          break;
-        }
+    let bodyText = String(text || '').replace(/\r\n?/g, '\n').trim();
+    let gEdit = null;
+    let jdoc = null;
+    for (const d of collectDocs(paraWin)) {
+      if (d.defaultView && d.defaultView.g_edit && typeof d.defaultView.g_edit.docNew === 'function') {
+        gEdit = d.defaultView.g_edit;
+        jdoc = d;
+        break;
       }
+    }
+
+    if (opts.clearShuoMing) {
       if (gEdit) {
         gEdit.docNew();
         await sleep(80);
         const d = gEdit.docElem ? gEdit.docElem.ownerDocument : (paraWin.frames[0] && paraWin.frames[0].document);
+        if (d) jdoc = d;
         const firstEnd = d && d.querySelector('div[type="div_paragraph"] span[type="span_line_end"]');
         if (firstEnd && typeof gEdit.ime === 'function') {
           const fs = (typeof gEdit.gui === 'function' ? gEdit.gui().pt2px(gEdit.def_font_size || 12) : 0) || 21.1281;
           gEdit.ime().bind(firstEnd, fs);
           gEdit.ime().click();
         }
-        if (!/^擬\s*辦[：:]/.test(bodyText)) bodyText = '擬辦：' + bodyText;
       }
     } else {
       const niBan = findNiBanPara(paraWin);
       if (niBan) {
+        jdoc = niBan.ownerDocument;
         const ends = niBan.querySelectorAll('span[type="span_line_end"]');
         const lastEnd = ends[ends.length - 1];
-        const jdocWin = niBan.ownerDocument && niBan.ownerDocument.defaultView;
-        const gEdit = jdocWin && jdocWin.g_edit;
+        const jdocWin = jdoc && jdoc.defaultView;
+        if (jdocWin && jdocWin.g_edit) gEdit = jdocWin.g_edit;
         if (lastEnd && gEdit && typeof gEdit.ime === 'function') {
           const hid = typeof te.getHitFontId === 'function' ? te.getHitFontId(lastEnd) : null;
           const st = hid && typeof gEdit.fonts === 'function' ? gEdit.fonts().getFontStyle(hid) : null;
@@ -849,10 +1034,99 @@
         }
       }
     }
-    bodyText = bodyText.replace(/\s+$/, '');
-    if (bodyText && !/[。！？.!?]$/.test(bodyText)) bodyText += '。';
+
+    const lines = bodyText.split('\n').map((l) => l.trim()).filter(Boolean);
+    const NUM_LINE_RE = /^\s*(?:\d+|[一二三四五六七八九十]+)[.、．]\s*(.+)$/;
+    const hasNumbered = lines.some((l) => NUM_LINE_RE.test(l));
+
+    if (!hasNumbered) {
+      if (opts.clearShuoMing && !/^擬\s*辦[：:]/.test(bodyText)) bodyText = '擬辦：' + bodyText;
+      bodyText = bodyText.replace(/\s+$/, '');
+      if (bodyText && !/[。！？.!?]$/.test(bodyText)) bodyText += '。';
+      await sleep(60);
+      te.insertString(bodyText);
+      if (typeof paraWin.Focus === 'function') paraWin.Focus();
+      return;
+    }
+
+    // 含 1. / 2. 編號清單：逐段換行並呼叫 gEdit.toggleNumber() 轉為 <div type="para_sn">一、</div> 格式
     await sleep(60);
-    te.insertString(bodyText);
+    if (opts.clearShuoMing) {
+      const firstLine = lines[0] || '';
+      if (NUM_LINE_RE.test(firstLine)) {
+        te.insertString('擬辦：');
+      }
+    }
+
+    const caretPara = () => {
+      if (!jdoc) return null;
+      const caretEl = jdoc.getElementById('div_caret_pos') || jdoc.querySelector('span[type="span_caret"]');
+      if (caretEl) {
+        const p = caretEl.closest('div[type="div_paragraph"]');
+        if (p) return p;
+      }
+      const ps = jdoc.querySelectorAll('div[type="div_paragraph"]');
+      return ps.length ? ps[ps.length - 1] : null;
+    };
+    const isParaNumbered = (p) => {
+      if (!p) return false;
+      const snEl = p.querySelector('div[type="para_sn"]');
+      return !!(snEl && snEl.textContent && snEl.textContent.trim());
+    };
+    const ensureParaNumbered = async () => {
+      if (isParaNumbered(caretPara())) return true;
+      if (typeof paraWin.TreeEditorToChild === 'function') {
+        try { paraWin.TreeEditorToChild(); } catch (e) { /* ignore */ }
+        await sleep(60);
+        if (isParaNumbered(caretPara())) return true;
+      }
+      for (const d of collectDocs(paraWin)) {
+        const toChildBtn = d.querySelector('input[title="至下一層"], input[onclick*="TreeEditorToChild"], [title="至下一層"]');
+        if (toChildBtn) {
+          try { toChildBtn.click(); } catch (e) { /* ignore */ }
+          await sleep(60);
+          if (isParaNumbered(caretPara())) return true;
+        }
+      }
+      if (gEdit && typeof gEdit.toggleNumber === 'function') {
+        try { gEdit.toggleNumber(); } catch (e) { /* ignore */ }
+        await sleep(50);
+      }
+      return isParaNumbered(caretPara());
+    };
+
+    let ordIdx = 0;
+    for (let i = 0; i < lines.length; i++) {
+      let ln = lines[i];
+      const m = ln.match(NUM_LINE_RE);
+      if (i === 0 && opts.clearShuoMing && !m) {
+        if (!/^擬\s*辦[：:]/.test(ln)) ln = '擬辦：' + ln;
+        if (!/[。！？.!?：:]$/.test(ln)) ln += '。';
+        te.insertString(ln);
+        continue;
+      }
+      te.insertString('\n');
+      await sleep(50);
+      if (m) {
+        let itemText = m[1].trim();
+        if (itemText && !/[。！？.!?]$/.test(itemText)) itemText += '。';
+        const okSn = await ensureParaNumbered();
+        if (!okSn) {
+          const prefix = CN_ORD[ordIdx] ? `${CN_ORD[ordIdx]}、` : `${ordIdx + 1}. `;
+          itemText = prefix + itemText;
+        }
+        ordIdx++;
+        te.insertString(itemText);
+      } else {
+        if (ln && !/[。！？.!?]$/.test(ln)) ln += '。';
+        te.insertString(ln);
+      }
+      await sleep(40);
+    }
+    if (gEdit) {
+      if (typeof gEdit.reflowOrdNo === 'function') { try { gEdit.reflowOrdNo(); } catch (e) { /* ignore */ } }
+      if (typeof gEdit.updatePages === 'function') { try { gEdit.updatePages(); } catch (e) { /* ignore */ } }
+    }
     if (typeof paraWin.Focus === 'function') paraWin.Focus();
   }
   // 打開台南 DocNet 表單的「檔號及保存年限」對話窗，自動填入分類號與案次號並按確定
@@ -965,7 +1239,7 @@
       '}',
       '.gw-flow-tip {',
       '  position: fixed;',
-      '  z-index: 2147483000;',
+      '  z-index: 2147483060;',
       '  background: #15803d;',
       '  color: #ffffff;',
       '  font: 700 12px/1.3 "Microsoft JhengHei", system-ui, sans-serif;',
@@ -1010,7 +1284,8 @@
     }
     const rect = btn.getBoundingClientRect();
     const winH = d.defaultView ? d.defaultView.innerHeight : window.innerHeight;
-    const placeBelow = (winH - rect.bottom) >= 42;
+    // 預留下方狀態提示列高度（~56px），靠近視窗底部時一律改顯示在按鈕上方
+    const placeBelow = (winH - rect.bottom) >= 100;
     tip.classList.toggle('is-below', placeBelow);
     tip.classList.toggle('is-above', !placeBelow);
     tip.textContent = `${placeBelow ? '⬆' : '⬇'} ${tipText}`;
@@ -1192,6 +1467,16 @@
         }
         await fillTainanParaedit(paraWin, fillPlaceholders(job.text || ''), { clearShuoMing: !!job.clearShuoMing });
         steps.push('內容');
+        const coList = (Array.isArray(job.coUnits) && job.coUnits.length)
+          ? job.coUnits
+          : (job.coUnit ? [{ unit: job.coUnit, parent: job.coUnitParent || '' }] : []);
+        if (coList.length) {
+          const coRes = await setTainanCoFlow(coList);
+          steps.push('設定流程');
+          return reply(true, coRes && coRes.needPick
+            ? '已寫入擬辦並加入流程單位，請選擇人員後按「存檔」'
+            : '已寫入擬辦並填好預排流程，請確認後自行按「存檔」');
+        }
         return reply(true, '已寫入' + (steps.includes('檔號') ? '分類號與' : '') + '擬辦內容（台南 SPEED30）');
       }
       await waitFor(() => window.CKEDITOR && document.readyState === 'complete', 20000);
