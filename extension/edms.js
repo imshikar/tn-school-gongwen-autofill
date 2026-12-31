@@ -1194,10 +1194,10 @@
         if (!isCountersign) {
           csItem.disabled = true;
           csItem.style.cssText = menuItemCss + 'opacity:.55;cursor:not-allowed;color:#64748b;background:#f1f5f9;';
-          csItem.innerHTML = '<span>🤝 一鍵會辦（非會辦）</span>';
+          csItem.innerHTML = '<span>🤝 一鍵會辦意見（非會辦）</span>';
         } else {
           csItem.style.cssText = menuItemCss + 'border-color:#c4b5fd;background:#f5f3ff;color:#5b21b6;';
-          csItem.innerHTML = '<span>🤝 一鍵會辦</span><span style="font-size:11px;opacity:.8;">▸</span>';
+          csItem.innerHTML = '<span>🤝 一鍵會辦意見</span><span style="font-size:11px;opacity:.8;">▸</span>';
           const openCsSub = () => {
             closeSub();
             subMenu = d.createElement('div');
