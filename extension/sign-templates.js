@@ -89,6 +89,25 @@
   root.GW_NORM_EMAIL_GROUPS = normEmailGroups;
   root.GW_NORM_EMAIL_LIST = normalizeEmailList;
 
+  const DEFAULT_COUNTERSIGN_TEMPLATES = [
+    { label: '知悉', text: '知悉。' },
+    { label: '本處室無意見', text: '本處室無意見。' },
+    { label: '配合辦理', text: '配合辦理。' },
+  ];
+  function normCountersignTemplates(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .map((x) => ({
+        label: String((x && x.label) || '').trim().slice(0, 30),
+        text: String((x && x.text) || '').trim().slice(0, 500),
+      }))
+      .filter((x) => x.label && x.text);
+  }
+  const countersignTemplates = copy(DEFAULT_COUNTERSIGN_TEMPLATES);
+  root.GW_DEFAULT_COUNTERSIGN_TEMPLATES = DEFAULT_COUNTERSIGN_TEMPLATES;
+  root.GW_COUNTERSIGN_TEMPLATES = countersignTemplates;
+  root.GW_NORM_COUNTERSIGN_TEMPLATES = normCountersignTemplates;
+
   // 純本機關鍵字推薦簽辦範本（零 AI、零外部上傳，只看主旨跟範本關鍵字比對）
   const RECOMMEND_GROUPS = [
     { tpl: /研習|開會|會議|出席|派員|公假|出差|培訓|增能|說明會/, subj: /開會|會議|說明會|研習|工作坊|講座|座談|研討|增能|培訓|觀議課|觀摩|出席|公假|派員|場次|議程/, reason: '主旨含研習／會議' },
@@ -137,6 +156,10 @@
     if (cfg && cfg.uiButtons) root.GW_UI_BUTTONS = normUiButtons(cfg.uiButtons);
     if (cfg && Array.isArray(cfg.emailGroups)) root.GW_EMAIL_GROUPS = normEmailGroups(cfg.emailGroups);
     if (cfg && typeof cfg.allowDecisionSend === 'boolean') root.GW_ALLOW_DECISION_SEND = cfg.allowDecisionSend;
+    if (cfg && Array.isArray(cfg.countersignTemplates)) {
+      const nextCs = normCountersignTemplates(cfg.countersignTemplates);
+      if (nextCs.length) countersignTemplates.splice(0, countersignTemplates.length, ...nextCs);
+    }
     const ok = !!(cfg && Array.isArray(cfg.templates) && cfg.templates.length && Array.isArray(cfg.classes) && cfg.classes.length);
     if (!ok) return;
     root.GW_PROFILE = { office: cfg.office || '', title: cfg.title || '' };
@@ -150,7 +173,7 @@
   let ready = Promise.resolve();
   try {
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-      ready = chrome.storage.local.get('gwConfig').then((r) => apply(r && r.gwConfig)).catch(() => {});
+      ready = chrome.storage.local.get('gwConfig').then((r) => apply(r && r.gwConfig)).catch(() => { });
       chrome.storage.onChanged.addListener((ch, area) => {
         if (area === 'local' && ch.gwConfig) {
           apply(ch.gwConfig.newValue);

@@ -1734,7 +1734,11 @@
         if (meta && meta.docNo) {
           const decCell = kendoCellByField(tr, 'DecisionDate');
           const decided = isTainanArchiveRow(tr) || !!(decCell && cleanCellText(decCell).trim());
-          try { chrome.storage.local.set({ tnLastOpenedDoc: { ...meta, decided, ts: Date.now() } }); } catch (err) { /* ignore */ }
+          const activeFn = (document.querySelector('.fn-head .is-active')?.textContent || '').trim();
+          const stateCell = kendoCellByField(tr, 'HandlingState') || kendoCellByField(tr, 'FlowState') || kendoCellByField(tr, 'ProcessDetail');
+          const stateTxt = stateCell ? cleanCellText(stateCell) : '';
+          const countersign = /(?:受會|會辦|會核)/.test(activeFn) || /(?:會辦|受會|會核|單位意見)/.test(stateTxt);
+          try { chrome.storage.local.set({ tnLastOpenedDoc: { ...meta, decided, countersign, ts: Date.now() } }); } catch (err) { /* ignore */ }
         }
       }
     }, true);

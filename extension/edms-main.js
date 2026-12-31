@@ -1060,10 +1060,7 @@
     return false;
   }
 
-  window.addEventListener('message', async (ev) => {
-    if (ev.source !== window || !ev.data || ev.data.type !== 'GW_TN_SEND_NEXT') return;
-    const replySend = (ok, msg) => window.postMessage({ type: 'GW_TN_SEND_NEXT_DONE', ok, msg }, '*');
-    const notifyStep = (msg) => window.postMessage({ type: 'GW_TN_SEND_NEXT_STEP', msg }, '*');
+  async function runSendNextFlow(replySend, notifyStep) {
     const waitContentThenFlow = async () => {
       notifyStep('偵測到「文件資訊」視窗，請確認後按「確定」（已高亮標示），小幫手等待中…');
       const got = await waitFor(() => {
@@ -1105,6 +1102,53 @@
     } catch (err) {
       replySend(false, String(err && err.message || err));
     }
+  }
+
+  window.addEventListener('message', async (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.type !== 'GW_TN_SEND_NEXT') return;
+    const replySend = (ok, msg) => window.postMessage({ type: 'GW_TN_SEND_NEXT_DONE', ok, msg }, '*');
+    const notifyStep = (msg) => window.postMessage({ type: 'GW_TN_SEND_NEXT_STEP', msg }, '*');
+    await runSendNextFlow(replySend, notifyStep);
+  });
+
+  window.addEventListener('message', async (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.type !== 'GW_TN_COUNTERSIGN_FILL') return;
+    const { text = '', autoSend = true } = ev.data;
+    const replyCs = (ok, msg, askSend) => window.postMessage({ type: 'GW_TN_COUNTERSIGN_DONE', ok, msg, askSend: !!askSend }, '*');
+    const notifyStep = (msg) => window.postMessage({ type: 'GW_TN_SEND_NEXT_STEP', msg }, '*');
+    try {
+      let opnDoc = null;
+      let memo = null;
+      for (const d of collectDocs(window)) {
+        const el = d.getElementById('txtMemo');
+        if (el) { opnDoc = d; memo = el; break; }
+      }
+      if (!memo) return replyCs(false, '找不到「會辦意見」輸入框，請確認右側「批核工具視窗」已開啟');
+      if (memo.readOnly) return replyCs(false, '目前為「會辦唯讀」狀態，無法填入會辦意見');
+      const val = String(text || '').trim();
+      if (!val) return replyCs(false, '會辦意見內容不可為空白');
+
+      const opnWin = opnDoc.defaultView;
+      memo.focus();
+      memo.value = val;
+      memo.dispatchEvent(new Event('input', { bubbles: true }));
+      memo.dispatchEvent(new Event('change', { bubbles: true }));
+      try {
+        if (opnWin && typeof opnWin.DoSaveDoc === 'function') opnWin.DoSaveDoc();
+      } catch (e) { /* ignore */ }
+      await waitFor(() => opnWin && opnWin.g_sMemo === val, 2000, 100);
+
+      if (!autoSend) {
+        return replyCs(true, `已填入並儲存會辦意見「${val}」，請確認後傳送下一關`, true);
+      }
+      notifyStep(`已填入會辦意見「${val}」，正在準備傳送下一關…`);
+      await runSendNextFlow(
+        (ok, msg) => replyCs(ok, ok ? `已填入會辦意見「${val}」，並${msg}` : msg, false),
+        notifyStep
+      );
+    } catch (err) {
+      replyCs(false, String(err && err.message || err));
+    }
   });
   window.addEventListener('message', async (ev) => {
     if (ev.source !== window || !ev.data || ev.data.type !== 'GW_SIGN_FILL' || busy) return;
@@ -1113,6 +1157,18 @@
     const steps = [];
     const reply = (ok, msg, fix) => window.postMessage({ type: 'GW_SIGN_DONE', ok, msg, steps, fix }, '*');
     try {
+      for (const d of collectDocs(window)) {
+        const act = d.querySelector('#elmTree .cssManActive, .cssManActive');
+        if (act && /[（(]會辦[）)]/.test(act.textContent || '')) {
+          throw new Error('這份公文目前在「會辦」狀態，不能使用一鍵簽辦');
+        }
+      }
+      const divOpn = document.getElementById('divOPN');
+      const divOpnv = document.getElementById('divOPNV');
+      const opnFrame = document.querySelector('iframe[name="OpnForm"]');
+      if ((divOpn && visible(divOpn)) || (divOpnv && visible(divOpnv)) || (opnFrame && visible(opnFrame))) {
+        throw new Error('這份公文目前在「會辦（單位意見）」狀態，不能使用一鍵簽辦');
+      }
       // 若 #elmCreateHdn 還顯示著，代表尚未進入「簡易簽辦」模式，必須先點「簡易簽辦」
       let hdnWin = null;
       let hdnBox = null;

@@ -82,12 +82,31 @@
     if (!Array.isArray(arr)) return [];
     return arr.map((g) => ({ name: String((g && g.name) || ''), to: String((g && g.to) || '') })).slice(0, 10);
   }
+  const DEFAULT_CS = (globalThis.GW_DEFAULT_COUNTERSIGN_TEMPLATES || [
+    { label: '敬悉', text: '敬悉。' },
+    { label: '本處室無意見', text: '本處室無意見。' },
+    { label: '配合辦理', text: '擬配合辦理。' },
+    { label: '同意會辦', text: '同意會辦。' },
+    { label: '擬如擬辦理', text: '擬如擬辦理。' },
+  ]).map((x) => ({ ...x }));
+  function rawCountersign(arr) {
+    if (!Array.isArray(arr) || !arr.length) return DEFAULT_CS.map((x) => ({ ...x }));
+    return arr.map((x) => ({ label: String((x && x.label) || ''), text: String((x && x.text) || '') })).slice(0, 20);
+  }
+  function normCountersign(arr) {
+    if (globalThis.GW_NORM_COUNTERSIGN_TEMPLATES) return globalThis.GW_NORM_COUNTERSIGN_TEMPLATES(arr);
+    return (Array.isArray(arr) ? arr : []).map((x) => ({
+      label: String((x && x.label) || '').trim(),
+      text: String((x && x.text) || '').trim(),
+    })).filter((x) => x.label && x.text);
+  }
   const blank = () => ({
     version: 1, office: DEF.office || '', title: DEF.title || '', createUrl: DEF.createUrl || '',
     appendFileType: !!DEF.appendFileType, includeDocNoInMain: !!DEF.includeDocNoInMain,
     allowDecisionSend: !!DEF.allowDecisionSend,
     uiButtons: normUiBtns(DEF.uiButtons),
     emailGroups: rawEmailGroups(DEF.emailGroups),
+    countersignTemplates: rawCountersign(DEF.countersignTemplates),
     classes: (DEF.classes && DEF.classes.length ? DEF.classes : [{ cls: '', name: '', caseNo: '01' }]).map((c) => ({ ...c })),
     templates: (DEF.templates || SUGGESTED).map((t) => normTpl(t)),
   });
@@ -371,6 +390,18 @@
       box.append(el('div', { class: 'emgrp-row' }, [nameIn, toIn, del]));
     });
   }
+  function renderCountersignTemplates() {
+    const box = $('#cs-list');
+    if (!box) return;
+    box.textContent = '';
+    if (!Array.isArray(cfg.countersignTemplates)) cfg.countersignTemplates = rawCountersign(null);
+    cfg.countersignTemplates.forEach((c, i) => {
+      const lblIn = el('input', { type: 'text', value: c.label || '', placeholder: '按鈕名稱（如：無意見）', 'aria-label': `第 ${i + 1} 個會辦按鈕名稱`, oninput: (e) => { c.label = e.target.value; touch(); } });
+      const txtIn = el('input', { type: 'text', value: c.text || '', placeholder: '填入會辦意見的文字（如：本處室無意見。）', 'aria-label': `第 ${i + 1} 個會辦意見內容`, oninput: (e) => { c.text = e.target.value; touch(); } });
+      const del = el('button', { type: 'button', class: 'btn sm danger', text: '刪除', onclick: () => { cfg.countersignTemplates.splice(i, 1); renderCountersignTemplates(); touch(); } });
+      box.append(el('div', { class: 'emgrp-row' }, [lblIn, txtIn, del]));
+    });
+  }
   function currentMonthKey() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -414,6 +445,7 @@
     refreshCreateUrlHint();
     renderClasses();
     renderTemplates();
+    renderCountersignTemplates();
     renderEmailGroups();
     refreshSide();
   }
@@ -518,6 +550,7 @@
               allowDecisionSend: !!next.allowDecisionSend,
               uiButtons: normUiBtns(next.uiButtons),
               emailGroups: rawEmailGroups(next.emailGroups),
+              countersignTemplates: rawCountersign(next.countersignTemplates),
               classes: (next.classes || []).map((c) => ({ ...c })),
               templates: (next.templates || []).map((t) => normTpl(t)),
             };
@@ -559,6 +592,7 @@
       allowDecisionSend: !!cfg.allowDecisionSend,
       uiButtons: normUiBtns(cfg.uiButtons),
       emailGroups: normEmailGroups(cfg.emailGroups),
+      countersignTemplates: normCountersign(cfg.countersignTemplates),
       classes: cfg.classes.map((c) => ({ cls: c.cls.trim(), name: c.name.trim(), caseNo: (c.caseNo || '01').trim() || '01' })).filter((c) => c.cls),
       templates: cfg.templates.map((t) => {
         const coUnits = normCoUnits(t).filter((x) => x.unit);
@@ -656,6 +690,7 @@
           allowDecisionSend: !!v.allowDecisionSend,
           uiButtons: normUiBtns(v.uiButtons),
           emailGroups: rawEmailGroups(v.emailGroups),
+          countersignTemplates: rawCountersign(v.countersignTemplates),
           classes: v.classes.map((c) => ({ cls: String(c.cls || ''), name: String(c.name || ''), caseNo: String(c.caseNo || '01') })),
           templates: v.templates.map((t) => normTpl(t)),
         };
@@ -1122,6 +1157,25 @@
       if (rows.length >= 2) rows[rows.length - 2].focus();
     });
   }
+  if ($('#add-cs')) {
+    $('#add-cs').addEventListener('click', () => {
+      if (!Array.isArray(cfg.countersignTemplates)) cfg.countersignTemplates = [];
+      if (cfg.countersignTemplates.length >= 20) { setMsg('最多可設定 20 組常用會辦文字', 'err'); return; }
+      cfg.countersignTemplates.push({ label: '', text: '' });
+      renderCountersignTemplates();
+      touch();
+      const rows = document.querySelectorAll('#cs-list .emgrp-row input');
+      if (rows.length >= 2) rows[rows.length - 2].focus();
+    });
+  }
+  if ($('#reset-cs')) {
+    $('#reset-cs').addEventListener('click', () => {
+      cfg.countersignTemplates = DEFAULT_CS.map((x) => ({ ...x }));
+      renderCountersignTemplates();
+      touch();
+      setMsg('已恢復預設常用會辦文字（記得按「儲存」）', 'ok');
+    });
+  }
   if ($('#st-copy')) {
     $('#st-copy').addEventListener('click', async () => {
       const sign = ($('#st-sign') && $('#st-sign').textContent) || '0';
@@ -1268,6 +1322,7 @@
       allowDecisionSend: !!saved.allowDecisionSend,
       uiButtons: normUiBtns(saved.uiButtons),
       emailGroups: rawEmailGroups(saved.emailGroups),
+      countersignTemplates: rawCountersign(saved.countersignTemplates),
       classes: (saved.classes || []).map((c) => ({ ...c })),
       templates: (saved.templates || []).map((t) => normTpl(t)),
     } : blank();

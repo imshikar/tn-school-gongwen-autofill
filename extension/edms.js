@@ -358,16 +358,40 @@
   }
   // 還沒看過引導的組長，進入頁面稍等選單就緒後自動浮出對應引導氣泡；按過「我知道了」或使用 2 次後不再干擾
   let tnClearShuoMing = false;
+  let tnCountersignAutoSend = true;
   let tnDocDecided = false;
+  let tnDocCountersign = false;
+  function isTainanCountersignDoc() {
+    for (const d of collectFrameDocs(window)) {
+      const act = d.querySelector('#elmTree .cssManActive, .cssManActive');
+      if (act) {
+        const txt = (act.textContent || '').trim();
+        if (/[（(]會辦[）)]/.test(txt)) return true;
+        if (/[（(]承辦[）)]/.test(txt)) return false;
+      }
+    }
+    if (tnDocCountersign) return true;
+    for (const id of ['divOPN', 'divOPNV']) {
+      const el = document.getElementById(id);
+      if (el && getComputedStyle(el).display !== 'none') return true;
+    }
+    const opnFrame = document.querySelector('iframe[name="OpnForm"]');
+    if (opnFrame && getComputedStyle(opnFrame).display !== 'none') return true;
+    return false;
+  }
   try {
-    chrome.storage.local.get(['edmsGuideDismissed', 'edmsFabUsedCount', 'edmsArchiveGuideDismissed', 'edmsArchiveUsedCount', 'tnClearShuoMing', 'tnLastOpenedDoc']).then((r) => {
+    chrome.storage.local.get(['edmsGuideDismissed', 'edmsFabUsedCount', 'edmsArchiveGuideDismissed', 'edmsArchiveUsedCount', 'tnClearShuoMing', 'tnCountersignAutoSend', 'tnLastOpenedDoc']).then((r) => {
       guideDismissed = !!r.edmsGuideDismissed;
       fabUsedCount = Number(r.edmsFabUsedCount) || 0;
       archiveGuideDismissed = !!r.edmsArchiveGuideDismissed;
       archiveUsedCount = Number(r.edmsArchiveUsedCount) || 0;
       tnClearShuoMing = !!r.tnClearShuoMing;
+      if (typeof r.tnCountersignAutoSend === 'boolean') tnCountersignAutoSend = r.tnCountersignAutoSend;
       const last = r.tnLastOpenedDoc;
-      if (last && Date.now() - last.ts < 60 * 60 * 1000) tnDocDecided = !!last.decided;
+      if (last && Date.now() - last.ts < 60 * 60 * 1000) {
+        tnDocDecided = !!last.decided;
+        tnDocCountersign = !!last.countersign;
+      }
       storageLoaded = true;
       applyCalmMode();
       setTimeout(() => { syncMode(); showActiveGuideIfNeeded(); }, 350);
@@ -375,6 +399,7 @@
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area === 'local' && ch.tnLastOpenedDoc && ch.tnLastOpenedDoc.newValue) {
         tnDocDecided = !!ch.tnLastOpenedDoc.newValue.decided;
+        tnDocCountersign = !!ch.tnLastOpenedDoc.newValue.countersign;
       }
     });
   } catch (e) {
@@ -801,6 +826,26 @@
       say(`⏳ ${ev.data.msg || '請確認後按「確定」，小幫手等待中…'}`, false, 0);
       return;
     }
+    if (ev.data.type === 'GW_TN_COUNTERSIGN_DONE') {
+      if (ev.data.ok) {
+        if (ev.data.askSend) {
+          say(`✓ ${ev.data.msg || '已填入會辦意見'}`, false, 0, [
+            {
+              label: '🚀 傳送下一關', pri: true, onClick: () => {
+                say('正在觸發傳送下一關…', false, 0);
+                window.postMessage({ type: 'GW_TN_SEND_NEXT' }, '*');
+              },
+            },
+            { label: '稍後自己送', onClick: () => toast.classList.remove('show') },
+          ]);
+        } else {
+          say(`✓ ${ev.data.msg || '已填入會辦意見並觸發傳送下一關'}`, false, 8000);
+        }
+      } else {
+        say(`⚠ ${ev.data.msg || '填入會辦意見失敗'}`, true, 0);
+      }
+      return;
+    }
     if (ev.data.type !== 'GW_TN_SEND_NEXT_DONE') return;
     if (ev.data.ok) say(`✓ ${ev.data.msg || '已觸發傳送下一關'}`, false, 6000);
     else say(`⚠ ${ev.data.msg || '找不到傳送下一關按鈕，請手動點擊上方傳送'}`, true, 0);
@@ -1022,13 +1067,14 @@
         menu.style.left = Math.max(4, r.left) + 'px';
         menu.style.top = (r.bottom + 4) + 'px';
 
-        // 第一層選單 1：✍ 一鍵簽辦 ▸（已決行公文停用）
+        // 第一層選單 1：✍ 一鍵簽辦 ▸（已決行或會辦中公文停用）
         const signItem = d.createElement('button');
         signItem.type = 'button';
-        if (tnDocDecided) {
+        const isCountersign = isTainanCountersignDoc();
+        if (tnDocDecided || isCountersign) {
           signItem.disabled = true;
           signItem.style.cssText = menuItemCss + 'opacity:.55;cursor:not-allowed;color:#64748b;background:#f1f5f9;';
-          signItem.innerHTML = '<span>✍ 一鍵簽辦（已決行）</span>';
+          signItem.innerHTML = `<span>✍ 一鍵簽辦（${tnDocDecided ? '已決行' : '會辦中'}）</span>`;
         } else {
           signItem.style.cssText = menuItemCss + 'border-color:#bbf7d0;background:#f0fdf4;color:#14532d;';
           signItem.innerHTML = '<span>✍ 一鍵簽辦</span><span style="font-size:11px;opacity:.8;">▸</span>';
@@ -1106,6 +1152,88 @@
           });
         }
         menu.appendChild(signItem);
+
+        // 第一層選單 1.5：🤝 一鍵會辦 ▸（僅會辦狀態啟用）
+        const csItem = d.createElement('button');
+        csItem.type = 'button';
+        if (!isCountersign) {
+          csItem.disabled = true;
+          csItem.style.cssText = menuItemCss + 'opacity:.55;cursor:not-allowed;color:#64748b;background:#f1f5f9;';
+          csItem.innerHTML = '<span>🤝 一鍵會辦（非會辦）</span>';
+        } else {
+          csItem.style.cssText = menuItemCss + 'border-color:#c4b5fd;background:#f5f3ff;color:#5b21b6;';
+          csItem.innerHTML = '<span>🤝 一鍵會辦</span><span style="font-size:11px;opacity:.8;">▸</span>';
+          const openCsSub = () => {
+            closeSub();
+            subMenu = d.createElement('div');
+            subMenu.id = 'gw-tn-hdn-submenu';
+            subMenu.style.cssText = 'position:fixed;z-index:2147483001;min-width:240px;max-width:320px;max-height:70vh;overflow-y:auto;background:#fff;border:2px solid #6d28d9;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:6px;font:13px/1.45 "Microsoft JhengHei",sans-serif;color:#1e1b4b;text-align:left;';
+            const sr = csItem.getBoundingClientRect();
+            const winW = d.defaultView ? d.defaultView.innerWidth : window.innerWidth;
+            const left = sr.right + 250 > winW ? Math.max(4, sr.left - 248) : sr.right + 4;
+            subMenu.style.left = left + 'px';
+            subMenu.style.top = Math.max(4, sr.top) + 'px';
+
+            const autoWrap = d.createElement('label');
+            autoWrap.style.cssText = 'display:flex;align-items:center;gap:6px;padding:4px 6px 6px;margin-bottom:5px;border-bottom:1px solid #e2e8f0;font-size:12.5px;font-weight:700;color:#5b21b6;cursor:pointer;user-select:none;';
+            const autoChk = d.createElement('input');
+            autoChk.type = 'checkbox';
+            autoChk.checked = tnCountersignAutoSend;
+            autoChk.addEventListener('click', (e2) => e2.stopPropagation());
+            autoChk.addEventListener('change', () => {
+              tnCountersignAutoSend = autoChk.checked;
+              try { chrome.storage.local.set({ tnCountersignAutoSend }); } catch (err) { /* ignore */ }
+            });
+            autoWrap.addEventListener('click', (e2) => e2.stopPropagation());
+            autoWrap.append(autoChk, d.createTextNode('填入後自動傳送下一關'));
+            subMenu.appendChild(autoWrap);
+
+            const csList = globalThis.GW_COUNTERSIGN_TEMPLATES || [];
+            if (!csList.length) {
+              const empty = d.createElement('div');
+              empty.style.cssText = 'padding:6px 8px;color:#475569;font-size:12.5px;';
+              empty.textContent = '尚未設定會辦文字，請點下方「⚙ 修改會辦範本」';
+              subMenu.appendChild(empty);
+            } else {
+              csList.forEach((t) => {
+                const item = d.createElement('button');
+                item.type = 'button';
+                item.textContent = t.label;
+                item.title = t.text;
+                item.style.cssText = 'display:block;width:100%;text-align:left;margin:0 0 4px;padding:5px 8px;border:1px solid #ddd6fe;background:#f5f3ff;border-radius:5px;cursor:pointer;font:inherit;color:#4c1d95;';
+                item.addEventListener('mouseenter', () => { item.style.background = '#ede9fe'; });
+                item.addEventListener('mouseleave', () => { item.style.background = '#f5f3ff'; });
+                item.addEventListener('click', (e2) => {
+                  e2.preventDefault();
+                  e2.stopPropagation();
+                  closeMenu();
+                  say(`正在填入會辦意見「${t.label}」…`, false, 0);
+                  window.postMessage({ type: 'GW_TN_COUNTERSIGN_FILL', text: t.text, autoSend: tnCountersignAutoSend }, '*');
+                });
+                subMenu.appendChild(item);
+              });
+            }
+            const setupBtn = d.createElement('button');
+            setupBtn.type = 'button';
+            setupBtn.textContent = '⚙ 修改會辦範本';
+            setupBtn.style.cssText = 'display:block;width:100%;text-align:left;margin:4px 0 0;padding:5px 8px;border:1px solid #cbd5e1;background:#f8fafc;border-radius:5px;cursor:pointer;font:12px/1.3 "Microsoft JhengHei",sans-serif;color:#334155;';
+            setupBtn.addEventListener('click', (e2) => {
+              e2.preventDefault();
+              e2.stopPropagation();
+              closeMenu();
+              openOptions(null);
+            });
+            subMenu.appendChild(setupBtn);
+            d.body.appendChild(subMenu);
+          };
+          csItem.addEventListener('mouseenter', openCsSub);
+          csItem.addEventListener('click', (e2) => {
+            e2.preventDefault();
+            e2.stopPropagation();
+            if (subMenu) closeSub(); else openCsSub();
+          });
+        }
+        menu.appendChild(csItem);
 
         const toB64 = (u8) => {
           let s = '';
@@ -1263,7 +1391,7 @@
     }
     mountTainanCreateHdnBtn();
     for (const d of collectFrameDocs(window)) {
-      if (isNewDocTemplateContext(d) || tnDocDecided) {
+      if (isNewDocTemplateContext(d) || tnDocDecided || isTainanCountersignDoc()) {
         const old = d.getElementById('gw-tn-toolbar');
         if (old) old.remove();
         continue;
